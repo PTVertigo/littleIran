@@ -486,6 +486,72 @@ describe('Administrator endpoints', () => {
     });
   });
 
+  // REQ-3.8.11
+  describe('DELETE /api/admin/posts/:id', () => {
+    async function addPost(status = 'flagged') {
+      const { rows } = await pool.query(
+        "INSERT INTO forum_posts (user_id, category_id, title, content, status) VALUES ($1, $2, 'Unwanted', 'Buy now', $3) RETURNING id",
+        [member.id, await categoryOf('forum'), status],
+      );
+      const id = rows[0].id as string;
+      await pool.query("INSERT INTO forum_comments (post_id, user_id, content) VALUES ($1, $2, 'No thanks')", [id, member.id]);
+      await pool.query('INSERT INTO forum_flags (post_id, user_id) VALUES ($1, $2)', [id, member.id]);
+      return id;
+    }
+    const remove = (id: string, token: string | null = admin.token) => browser(app, token ?? undefined).delete(`/api/admin/posts/${id}`);
+    const rowsFor = async (table: 'forum_posts' | 'forum_comments' | 'forum_flags', id: string) =>
+      (await pool.query(`SELECT 1 FROM ${table} WHERE ${table === 'forum_posts' ? 'id' : 'post_id'} = $1`, [id])).rowCount;
+
+    it.each(['approved', 'flagged', 'hidden'])('deletes a %s post with its comments and flags', async (status) => {
+      const id = await addPost(status);
+
+      const res = await remove(id);
+
+      expect(res.status).toBe(204);
+      expect(await rowsFor('forum_posts', id)).toBe(0);
+      expect(await rowsFor('forum_comments', id)).toBe(0);
+      expect(await rowsFor('forum_flags', id)).toBe(0);
+      expect((await get(`/api/forum/posts/${id}`, null)).status).toBe(404);
+    });
+
+    it('leaves other posts alone', async () => {
+      const kept = await addPost();
+
+      await remove(await addPost());
+
+      expect(await rowsFor('forum_posts', kept)).toBe(1);
+      expect(await rowsFor('forum_comments', kept)).toBe(1);
+    });
+
+    // REQ-4.2.2
+    it('logs who deleted which post', async () => {
+      const id = await addPost();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await remove(id);
+
+      expect(warn).toHaveBeenCalledWith('security: forum post deleted', { userId: admin.id, postId: id });
+      warn.mockRestore();
+    });
+
+    it.each(['999999', 'abc', '1;DROP TABLE users'])('answers 404 for the id "%s"', async (id) => {
+      const res = await remove(encodeURIComponent(id));
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Post not found.' });
+    });
+
+    // API-005
+    it('refuses a member, a visitor and a request without the CSRF header, and deletes nothing', async () => {
+      const id = await addPost();
+
+      expect((await remove(id, member.token)).status).toBe(403);
+      expect((await remove(id, null)).status).toBe(401);
+      expect((await request(app).delete(`/api/admin/posts/${id}`)).status).toBe(403);
+      expect(await rowsFor('forum_posts', id)).toBe(1);
+    });
+  });
+
   // REQ-3.8.1
   describe('GET /api/admin/submissions', () => {
     it('lists the pending businesses and events with who submitted them, oldest first', async () => {

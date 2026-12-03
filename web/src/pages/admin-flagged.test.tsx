@@ -137,4 +137,41 @@ describe('Flagged posts page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Only a flagged post can be hidden.');
     expect(screen.getByRole('article')).toBeInTheDocument();
   });
+
+  // REQ-3.8.11
+  it('deletes a post only after confirming, then announces it', async () => {
+    const fetchMock = mockFetch(user('admin'), flagged(), { status: 204 }, flagged([]));
+    renderApp('/admin/flagged-posts');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete Cheap watches/ }));
+    expect(screen.getByText(/This cannot be undone\./)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete permanently Cheap watches/ }));
+
+    expect(await screen.findByText('No posts are waiting for review.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('“Cheap watches” was deleted.');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/admin/posts/7');
+    expect(fetchMock.mock.calls[2][1].method).toBe('DELETE');
+  });
+
+  it('can cancel a deletion', async () => {
+    const fetchMock = mockFetch(user('admin'), flagged());
+    renderApp('/admin/flagged-posts');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete Cheap watches/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByRole('button', { name: /^Delete Cheap watches/ })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows why a deletion failed', async () => {
+    mockFetch(user('admin'), flagged(), { status: 404, body: { error: 'Post not found.' } });
+    renderApp('/admin/flagged-posts');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete Cheap watches/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Delete permanently/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Post not found.');
+  });
 });

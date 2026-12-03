@@ -183,6 +183,19 @@ adminRouter.post('/posts/:id/restore', async (req, res) => {
   else res.status(404).json({ error: 'Post not found.' });
 });
 
+// REQ-3.8.11 permanently delete a forum post, whatever its status. The database removes its comments and
+// flags with it.
+adminRouter.delete('/posts/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const { rows } = isRecordId(id) ? await pool.query('DELETE FROM forum_posts WHERE id = $1 RETURNING id', [id]) : { rows: [] };
+  if (!rows[0]) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  logSecurity('forum post deleted', { userId: req.auth!.user.id, postId: rows[0].id });
+  res.status(204).end();
+});
+
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.
 export function validateReason(body: unknown): { errors: Record<string, string>; value?: string } {
   const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).reason : undefined;

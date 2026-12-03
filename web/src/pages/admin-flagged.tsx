@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
+import { DeletePost } from '../components/delete-post';
 import { ErrorBanner } from '../components/error-banner';
 import { Pagination } from '../components/pagination';
 import { Spinner } from '../components/spinner';
@@ -22,7 +23,7 @@ type FlaggedPost = {
 };
 
 type View = 'flagged' | 'hidden';
-type Action = 'hide' | 'restore';
+type Action = 'hide' | 'restore' | 'delete';
 type Result = { view: View; posts: FlaggedPost[]; page: number; total: number; totalPages: number };
 
 const VIEWS: { view: View; label: string }[] = [
@@ -30,10 +31,12 @@ const VIEWS: { view: View; label: string }[] = [
   { view: 'hidden', label: 'Hidden' },
 ];
 
+const OUTCOMES: Record<Action, string> = { hide: 'hidden', restore: 'restored', delete: 'deleted' };
+
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
 // REQ-3.8.9 the forum posts members have reported, the longest waiting first, with who reported each and why.
-// REQ-3.8.10 each can be hidden or kept, and a hidden post can be restored.
+// REQ-3.8.10 each can be hidden or kept, and a hidden post can be restored. REQ-3.8.11 or deleted for good.
 export function AdminFlaggedPage() {
   const [view, setView] = useState<View>('flagged');
   const [page, setPage] = useState(1);
@@ -65,7 +68,7 @@ export function AdminFlaggedPage() {
   }
 
   function done(post: FlaggedPost, action: Action) {
-    setMessage(`“${post.title}” was ${action === 'hide' ? 'hidden' : 'restored'}.`);
+    setMessage(`“${post.title}” was ${OUTCOMES[action]}.`);
     setChanges((count) => count + 1);
   }
 
@@ -120,7 +123,7 @@ function FlaggedCard({ post, view, onDone }: { post: FlaggedPost; view: View; on
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function act(action: Action) {
+  async function act(action: Exclude<Action, 'delete'>) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -170,6 +173,7 @@ function FlaggedCard({ post, view, onDone }: { post: FlaggedPost; view: View; on
           </button>
         )}
       </p>
+      <DeletePost post={post} onDeleted={() => onDone(post, 'delete')} />
     </article>
   );
 }

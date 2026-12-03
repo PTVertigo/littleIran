@@ -1,4 +1,4 @@
-// REQ-3.8.9 / 3.8.10 Needs the API and web app running (npm run dev) and the accounts from `cd server && npm run seed`.
+// REQ-3.8.9 to 3.8.11 Needs the API and web app running (npm run dev) and the accounts from `cd server && npm run seed`.
 // The test writes its own post in Cultural Exchange and flags it, so the sample posts are never flagged.
 
 function logIn(email: string, password: string) {
@@ -71,6 +71,13 @@ describe('Flagged forum posts', () => {
       cy.contains('article', title).contains('button', 'Restore').click();
       cy.get('[role="status"]').should('contain', `“${title}” was restored.`);
       cy.request(api).its('status').should('eq', 200);
+
+      // REQ-3.8.11 delete it from its own page; this also cleans up the test post
+      cy.visit(href as string);
+      cy.contains('button', `Delete ${title}`).click();
+      cy.contains('button', 'Delete permanently').click();
+      cy.contains('h1', 'Post deleted');
+      cy.request({ url: api, failOnStatusCode: false }).its('status').should('eq', 404);
     });
   });
 });
