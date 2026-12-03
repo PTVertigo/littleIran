@@ -297,6 +297,22 @@ describe('Sample business listings (npm run seed:listings)', () => {
   });
 });
 
+// REQ-4.5.2 / 4.5.3
+describe('Indexes', () => {
+  // Without one, deleting a row reads the whole referencing table, once for every row deleted
+  it('has an index starting with the referencing column of every foreign key', async () => {
+    const { rows } = await pool.query(
+      `SELECT c.conrelid::regclass::text AS "table", a.attname AS "column"
+       FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+       WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
+         AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1] AND i.indpred IS NULL)
+       ORDER BY 1, 2`,
+    );
+
+    expect(rows).toEqual([]);
+  });
+});
+
 // Forum Post Data, Milestone 4 §2.2
 describe('Forum posts', () => {
   const addPost = async (overrides: Record<string, unknown> = {}) => {
