@@ -62,6 +62,7 @@ describe('Administrator endpoints', () => {
     it.each([
       ['get', '/api/admin/submissions'],
       ['get', '/api/admin/users'],
+      ['get', '/api/admin/flagged-posts'],
       ['post', '/api/admin/users/1/deactivate'],
       ['post', '/api/admin/users/1/reactivate'],
       ['post', '/api/admin/businesses/1/approve'],
@@ -308,6 +309,85 @@ describe('Administrator endpoints', () => {
 
       expect(res.status).toBe(403);
       expect((await logIn()).status).toBe(403);
+    });
+  });
+
+  // REQ-3.8.9
+  describe('GET /api/admin/flagged-posts', () => {
+    async function addPost(title: string, status = 'flagged', authorId: string | null = member.id) {
+      const { rows } = await pool.query(
+        `INSERT INTO forum_posts (user_id, category_id, title, content, status) VALUES ($1, $2, $3, 'Some words.', $4) RETURNING id`,
+        [authorId, await categoryOf('forum'), title, status],
+      );
+      return rows[0].id as string;
+    }
+    const addFlag = (postId: string, userId: string, reason: string | null, hoursAgo = 1) =>
+      pool.query('INSERT INTO forum_flags (post_id, user_id, reason, created_at) VALUES ($1, $2, $3, now() - make_interval(hours => $4))', [postId, userId, reason, hoursAgo]);
+
+    beforeEach(async () => {
+      await pool.query('DELETE FROM forum_posts');
+    });
+
+    it('lists a flagged post with its author and every flag, oldest flag first', async () => {
+      const id = await addPost('Spam');
+      await addFlag(id, admin.id, null, 1);
+      await addFlag(id, member.id, 'Rude', 5);
+
+      const res = await get('/api/admin/flagged-posts', admin.token);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ page: 1, pageSize: 10, total: 1, totalPages: 1 });
+      expect(res.body.posts[0]).toMatchObject({
+        id, title: 'Spam', content: 'Some words.', category: expect.any(String), authorId: member.id,
+        authorName: 'Ada user', authorEmail: 'member@test.com', flagCount: 2,
+      });
+      expect(res.body.posts[0].flags).toEqual([
+        { reason: 'Rude', createdAt: expect.any(String), reporterName: 'Ada user', reporterEmail: 'member@test.com' },
+        { reason: null, createdAt: expect.any(String), reporterName: 'Ada admin', reporterEmail: 'admin@test.com' },
+      ]);
+    });
+
+    it('puts the longest waiting post first and leaves out approved and hidden posts', async () => {
+      await addFlag(await addPost('Newer'), member.id, null, 1);
+      await addFlag(await addPost('Older'), member.id, null, 8);
+      await addPost('Fine', 'approved');
+      await addFlag(await addPost('Gone', 'hidden'), member.id, null, 20);
+
+      const res = await get('/api/admin/flagged-posts', admin.token);
+
+      expect(res.body.posts.map((p: { title: string }) => p.title)).toEqual(['Older', 'Newer']);
+      expect(res.body.total).toBe(2);
+    });
+
+    it('keeps a post whose author account was deleted', async () => {
+      await addFlag(await addPost('Orphan', 'flagged', null), member.id, null);
+
+      const res = await get('/api/admin/flagged-posts', admin.token);
+
+      expect(res.body.posts[0]).toMatchObject({ title: 'Orphan', authorId: null, authorName: null, authorEmail: null });
+    });
+
+    it('lists a post a member has just flagged', async () => {
+      const id = await addPost('Reported', 'approved', admin.id);
+
+      await post(`/api/forum/posts/${id}/flag`, member.token, { reason: 'Off topic' });
+      const res = await get('/api/admin/flagged-posts', admin.token);
+
+      expect(res.body.posts).toHaveLength(1);
+      expect(res.body.posts[0].flags[0].reason).toBe('Off topic');
+    });
+
+    it('shows 10 to a page', async () => {
+      for (let n = 0; n < 12; n += 1) await addFlag(await addPost(`Post ${n}`), member.id, null, 30 - n);
+
+      const second = await get('/api/admin/flagged-posts?page=2', admin.token);
+
+      expect(second.body.posts.map((p: { title: string }) => p.title)).toEqual(['Post 10', 'Post 11']);
+      expect(second.body).toMatchObject({ page: 2, total: 12, totalPages: 2 });
+    });
+
+    it('refuses a bad page number', async () => {
+      expect((await get('/api/admin/flagged-posts?page=abc', admin.token)).status).toBe(400);
     });
   });
 

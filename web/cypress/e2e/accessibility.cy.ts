@@ -238,6 +238,17 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     expectNoViolations();
   });
 
+  it('flagged posts page has no violations', () => {
+    cy.visit('/login');
+    cy.get('input[type="email"]').type('admin@test.com');
+    cy.get('input[type="password"]').type('Admin123@{enter}');
+    cy.location('pathname').should('eq', '/dashboard');
+    cy.visit('/admin/flagged-posts');
+    cy.contains('h1', 'Flagged forum posts');
+    cy.get('main').should('not.contain', 'Loading');
+    expectNoViolations();
+  });
+
   it('my submissions page has no violations', () => {
     logIn();
     cy.visit('/submissions');

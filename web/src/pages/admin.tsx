@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
@@ -29,6 +30,7 @@ const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Some
 
 // Administrator dashboard. REQ-3.8.1 everything waiting for a decision; REQ-3.8.2 to 3.8.5 approve it, or reject
 // it with the reason the submitter will be shown. REQ-3.8.6 to 3.8.8 the users, deactivating and reactivating them.
+// REQ-3.8.9 flagged forum posts have a page of their own.
 export function AdminPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
@@ -53,6 +55,9 @@ export function AdminPage() {
       {/* A status message, so a screen reader announces each decision */}
       <p role="status" className={message ? 'success-banner' : undefined}>
         {message}
+      </p>
+      <p>
+        <Link to="/admin/flagged-posts">Flagged forum posts</Link>
       </p>
       <h2>Pending submissions{pending ? ` (${total})` : ''}</h2>
       {error ? (

@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router';
 import { Layout } from './components/layout';
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/route-guards';
 import { AdminPage } from './pages/admin';
+import { AdminFlaggedPage } from './pages/admin-flagged';
 import { SubmissionsPage } from './pages/submissions';
 import { BusinessDetailPage } from './pages/business-detail';
 import { BusinessesPage } from './pages/businesses';
@@ -62,7 +63,10 @@ export const routes: RouteObject[] = [
               { path: 'submissions', element: <SubmissionsPage /> },
               {
                 element: <RequireAdmin />,
-                children: [{ path: 'admin', element: <AdminPage /> }],
+                children: [
+                  { path: 'admin', element: <AdminPage /> },
+                  { path: 'admin/flagged-posts', element: <AdminFlaggedPage /> },
+                ],
               },
               // Static, so it wins over businesses/:id; only a logged-in member can submit a listing
               { path: 'businesses/new', element: <NewBusinessPage /> },

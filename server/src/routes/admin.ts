@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db';
 import { requireAdmin } from '../middleware/admin';
 import { logSecurity } from '../security-log';
-import { USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
+import { PAGE_SIZE, USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
 import { isRecordId } from '../validation';
 
 export const adminRouter = Router();
@@ -98,6 +98,38 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
   const exists = await pool.query('SELECT 1 FROM users WHERE id = $1', [id]);
   if (exists.rowCount) res.status(409).json({ error: 'This account is already active.' });
   else res.status(404).json({ error: 'User not found.' });
+});
+
+// REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,
+// 10 to a page, each with its author and every flag: who, when and why.
+adminRouter.get('/flagged-posts', async (req, res) => {
+  const paging = parsePage(req.query.page);
+  if ('error' in paging) {
+    res.status(400).json({ error: paging.error });
+    return;
+  }
+  const count = await pool.query("SELECT count(*)::int AS total FROM forum_posts WHERE status = 'flagged'");
+  const { rows } = await pool.query(
+    `SELECT p.id, p.title, p.content, c.name AS category, p.created_at AS "createdAt",
+            a.id AS "authorId", a.first_name || ' ' || a.last_name AS "authorName", a.email AS "authorEmail",
+            count(f.user_id)::int AS "flagCount",
+            coalesce(
+              json_agg(json_build_object('reason', f.reason, 'createdAt', f.created_at,
+                                         'reporterName', r.first_name || ' ' || r.last_name, 'reporterEmail', r.email)
+                       ORDER BY f.created_at, f.user_id) FILTER (WHERE f.user_id IS NOT NULL),
+              '[]') AS flags
+     FROM forum_posts p
+     JOIN categories c ON c.id = p.category_id
+     LEFT JOIN users a ON a.id = p.user_id
+     LEFT JOIN forum_flags f ON f.post_id = p.id
+     LEFT JOIN users r ON r.id = f.user_id
+     WHERE p.status = 'flagged'
+     GROUP BY p.id, c.id, a.id
+     ORDER BY min(f.created_at), p.id
+     LIMIT ${PAGE_SIZE} OFFSET $1`,
+    [(paging.page - 1) * PAGE_SIZE],
+  );
+  res.json({ posts: rows, ...pageDetails(paging.page, count.rows[0].total) });
 });
 
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.
