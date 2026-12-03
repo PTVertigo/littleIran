@@ -21,23 +21,53 @@ type FlaggedPost = {
   flags: Flag[];
 };
 
-type Result = { posts: FlaggedPost[]; page: number; total: number; totalPages: number };
+type View = 'flagged' | 'hidden';
+type Action = 'hide' | 'restore';
+type Result = { view: View; posts: FlaggedPost[]; page: number; total: number; totalPages: number };
 
-// REQ-3.8.9 the forum posts members have reported, the longest waiting first, with who reported each and why
+const VIEWS: { view: View; label: string }[] = [
+  { view: 'flagged', label: 'Waiting for review' },
+  { view: 'hidden', label: 'Hidden' },
+];
+
+const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+
+// REQ-3.8.9 the forum posts members have reported, the longest waiting first, with who reported each and why.
+// REQ-3.8.10 each can be hidden or kept, and a hidden post can be restored.
 export function AdminFlaggedPage() {
+  const [view, setView] = useState<View>('flagged');
   const [page, setPage] = useState(1);
+  const [changes, setChanges] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     let current = true;
-    apiRequest<Result>(`/api/admin/flagged-posts?page=${page}`)
-      .then((body) => current && setResult(body))
-      .catch((err) => current && setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.'));
+    apiRequest<Omit<Result, 'view'>>(`/api/admin/flagged-posts?status=${view}&page=${page}`)
+      .then((body) => {
+        if (!current) return;
+        // Acting on the only post of the last page leaves that page empty, so step back
+        if (body.page > body.totalPages) setPage(body.totalPages);
+        else setResult({ ...body, view });
+        setError('');
+      })
+      .catch((err) => current && setError(failure(err)));
     return () => {
       current = false;
     };
-  }, [page]);
+  }, [view, page, changes]);
+
+  function show(next: View) {
+    setView(next);
+    setPage(1);
+    setMessage('');
+  }
+
+  function done(post: FlaggedPost, action: Action) {
+    setMessage(`“${post.title}” was ${action === 'hide' ? 'hidden' : 'restored'}.`);
+    setChanges((count) => count + 1);
+  }
 
   return (
     <section>
@@ -45,21 +75,36 @@ export function AdminFlaggedPage() {
         <Link to="/admin">Back to Administration</Link>
       </p>
       <h1>Flagged forum posts</h1>
+      <div role="group" aria-label="Which posts" className="filter">
+        <ul className="filter__list">
+          {VIEWS.map((option) => (
+            <li key={option.view}>
+              <button type="button" className="chip" aria-pressed={view === option.view} onClick={() => show(option.view)}>
+                {option.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {/* A status message, so a screen reader announces each decision */}
+      <p role="status" className={message ? 'success-banner' : undefined}>
+        {message}
+      </p>
       {error ? (
         <ErrorBanner message={error} />
-      ) : !result || result.page !== page ? (
-        <Spinner label="Loading flagged posts" />
+      ) : !result || result.view !== view || result.page !== page ? (
+        <Spinner label="Loading posts" />
       ) : result.total === 0 ? (
-        <p>No posts are waiting for review.</p>
+        <p>{view === 'flagged' ? 'No posts are waiting for review.' : 'No posts are hidden.'}</p>
       ) : (
         <>
-          <p role="status">
-            {result.total} {result.total === 1 ? 'post is' : 'posts are'} waiting for review.
+          <p>
+            {result.total} {result.total === 1 ? 'post is' : 'posts are'} {view === 'flagged' ? 'waiting for review' : 'hidden'}.
           </p>
           <ul className="comment-list">
             {result.posts.map((post) => (
               <li key={post.id}>
-                <FlaggedCard post={post} />
+                <FlaggedCard post={post} view={view} onDone={done} />
               </li>
             ))}
           </ul>
@@ -71,12 +116,27 @@ export function AdminFlaggedPage() {
 }
 
 // Post, names and reasons are member text; React shows them as text, never as markup (REQ-4.1.3)
-function FlaggedCard({ post }: { post: FlaggedPost }) {
+function FlaggedCard({ post, view, onDone }: { post: FlaggedPost; view: View; onDone: (post: FlaggedPost, action: Action) => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function act(action: Action) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/api/admin/posts/${encodeURIComponent(post.id)}/${action}`, { method: 'POST', body: {} });
+      onDone(post, action);
+    } catch (err) {
+      setError(failure(err));
+      setBusy(false);
+    }
+  }
+
   return (
     <article className="card">
-      <h2>
-        <Link to={`/forum/posts/${post.id}`}>{post.title}</Link>
-      </h2>
+      {/* A hidden post has no public page to link to */}
+      <h2>{view === 'hidden' ? post.title : <Link to={`/forum/posts/${post.id}`}>{post.title}</Link>}</h2>
       <p className="card__meta">
         {post.category} · {post.authorName ?? 'Former member'}
         {post.authorEmail && ` (${post.authorEmail})`} · <time dateTime={post.createdAt}>{formatDateTime(post.createdAt)}</time>
@@ -93,6 +153,23 @@ function FlaggedCard({ post }: { post: FlaggedPost }) {
           </li>
         ))}
       </ul>
+      {error && <ErrorBanner message={error} />}
+      <p>
+        {view === 'flagged' ? (
+          <>
+            <button type="button" className="button" disabled={busy} onClick={() => act('hide')}>
+              Hide<span className="visually-hidden"> {post.title}</span>
+            </button>{' '}
+            <button type="button" className="link-button" disabled={busy} onClick={() => act('restore')}>
+              Keep<span className="visually-hidden"> {post.title}</span> published
+            </button>
+          </>
+        ) : (
+          <button type="button" className="button" disabled={busy} onClick={() => act('restore')}>
+            Restore<span className="visually-hidden"> {post.title}</span>
+          </button>
+        )}
+      </p>
     </article>
   );
 }

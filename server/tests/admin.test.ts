@@ -63,6 +63,8 @@ describe('Administrator endpoints', () => {
       ['get', '/api/admin/submissions'],
       ['get', '/api/admin/users'],
       ['get', '/api/admin/flagged-posts'],
+      ['post', '/api/admin/posts/1/hide'],
+      ['post', '/api/admin/posts/1/restore'],
       ['post', '/api/admin/users/1/deactivate'],
       ['post', '/api/admin/users/1/reactivate'],
       ['post', '/api/admin/businesses/1/approve'],
@@ -388,6 +390,99 @@ describe('Administrator endpoints', () => {
 
     it('refuses a bad page number', async () => {
       expect((await get('/api/admin/flagged-posts?page=abc', admin.token)).status).toBe(400);
+    });
+  });
+
+  // REQ-3.8.10
+  describe('hiding and restoring a post', () => {
+    let postId: string;
+    let forumCategory: string;
+
+    beforeEach(async () => {
+      await pool.query('DELETE FROM forum_posts');
+      forumCategory = await categoryOf('forum');
+      postId = (await pool.query(
+        "INSERT INTO forum_posts (user_id, category_id, title, content) VALUES ($1, $2, 'Unwanted', 'Buy now') RETURNING id",
+        [member.id, forumCategory],
+      )).rows[0].id;
+      await post(`/api/forum/posts/${postId}/flag`, member.token, { reason: 'Spam' });
+    });
+
+    const act = (action: 'hide' | 'restore', id = postId, token: string | null = admin.token) => post(`/api/admin/posts/${id}/${action}`, token);
+    const stored = async () => (await pool.query('SELECT status FROM forum_posts WHERE id = $1', [postId])).rows[0].status as string;
+    const flagCount = async () => (await pool.query('SELECT 1 FROM forum_flags WHERE post_id = $1', [postId])).rowCount;
+    const publicTitles = async (path: string) => (await get(path, null)).body.posts.map((p: { title: string }) => p.title);
+
+    it('hides a flagged post from every public view', async () => {
+      const res = await act('hide');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ post: { id: postId, status: 'hidden' } });
+      expect(await publicTitles(`/api/forum/categories/${forumCategory}/posts`)).toEqual([]);
+      expect(await publicTitles('/api/forum/posts?search=unwanted')).toEqual([]);
+      expect((await get(`/api/forum/posts/${postId}`, null)).status).toBe(404);
+      expect((await get(`/api/forum/posts/${postId}/comments`, null)).status).toBe(404);
+    });
+
+    it('moves it from the waiting list to the hidden list, keeping the flags', async () => {
+      await act('hide');
+
+      expect((await get('/api/admin/flagged-posts', admin.token)).body.total).toBe(0);
+      const hidden = await get('/api/admin/flagged-posts?status=hidden', admin.token);
+      expect(hidden.body.posts[0]).toMatchObject({ id: postId, flagCount: 1 });
+    });
+
+    it('restores a hidden post and clears its flags', async () => {
+      await act('hide');
+
+      const res = await act('restore');
+
+      expect(res.body).toEqual({ post: { id: postId, status: 'approved' } });
+      expect((await get(`/api/forum/posts/${postId}`, null)).status).toBe(200);
+      expect(await flagCount()).toBe(0);
+    });
+
+    it('keeps a flagged post that is fine, and a later flag brings it back', async () => {
+      await act('restore');
+      expect(await stored()).toBe('approved');
+
+      await post(`/api/forum/posts/${postId}/flag`, member.token, { reason: 'Again' });
+
+      expect((await get('/api/admin/flagged-posts', admin.token)).body.posts[0].flags).toEqual([expect.objectContaining({ reason: 'Again' })]);
+    });
+
+    it('hides only a flagged post, and restores only a flagged or hidden one', async () => {
+      await act('restore');
+
+      expect((await act('hide')).status).toBe(409);
+      expect((await act('restore')).status).toBe(409);
+      expect(await stored()).toBe('approved');
+    });
+
+    // REQ-4.2.2
+    it('logs who hid which post', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await act('hide');
+
+      expect(warn).toHaveBeenCalledWith('security: forum post hidden', { userId: admin.id, postId });
+      warn.mockRestore();
+    });
+
+    it.each(['hide', 'restore'] as const)('answers 404 to %s of a post that does not exist', async (action) => {
+      expect((await act(action, '999999')).status).toBe(404);
+      expect((await act(action, 'abc')).status).toBe(404);
+    });
+
+    it('changes nothing for a member or without the CSRF header', async () => {
+      await act('hide', postId, member.token);
+      await request(app).post(`/api/admin/posts/${postId}/hide`);
+
+      expect(await stored()).toBe('flagged');
+    });
+
+    it('refuses an unknown list', async () => {
+      expect((await get('/api/admin/flagged-posts?status=approved', admin.token)).status).toBe(400);
     });
   });
 

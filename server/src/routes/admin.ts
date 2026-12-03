@@ -101,14 +101,20 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
 });
 
 // REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,
-// 10 to a page, each with its author and every flag: who, when and why.
+// 10 to a page, each with its author and every flag: who, when and why. ?status=hidden lists the posts that
+// have been hidden (REQ-3.8.10), so that one can be restored.
 adminRouter.get('/flagged-posts', async (req, res) => {
+  const status = req.query.status ?? 'flagged';
+  if (status !== 'flagged' && status !== 'hidden') {
+    res.status(400).json({ error: 'Choose flagged or hidden posts.' });
+    return;
+  }
   const paging = parsePage(req.query.page);
   if ('error' in paging) {
     res.status(400).json({ error: paging.error });
     return;
   }
-  const count = await pool.query("SELECT count(*)::int AS total FROM forum_posts WHERE status = 'flagged'");
+  const count = await pool.query('SELECT count(*)::int AS total FROM forum_posts WHERE status = $1', [status]);
   const { rows } = await pool.query(
     `SELECT p.id, p.title, p.content, c.name AS category, p.created_at AS "createdAt",
             a.id AS "authorId", a.first_name || ' ' || a.last_name AS "authorName", a.email AS "authorEmail",
@@ -123,13 +129,58 @@ adminRouter.get('/flagged-posts', async (req, res) => {
      LEFT JOIN users a ON a.id = p.user_id
      LEFT JOIN forum_flags f ON f.post_id = p.id
      LEFT JOIN users r ON r.id = f.user_id
-     WHERE p.status = 'flagged'
+     WHERE p.status = $2
      GROUP BY p.id, c.id, a.id
      ORDER BY min(f.created_at), p.id
      LIMIT ${PAGE_SIZE} OFFSET $1`,
-    [(paging.page - 1) * PAGE_SIZE],
+    [(paging.page - 1) * PAGE_SIZE, status],
   );
   res.json({ posts: rows, ...pageDetails(paging.page, count.rows[0].total) });
+});
+
+// REQ-3.8.10 hide a flagged post from public view. Its flags are kept as the record of why.
+adminRouter.post('/posts/:id/hide', async (req, res) => {
+  const id = String(req.params.id);
+  if (!isRecordId(id)) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  const { rows } = await pool.query("UPDATE forum_posts SET status = 'hidden' WHERE id = $1 AND status = 'flagged' RETURNING id", [id]);
+  if (rows[0]) {
+    logSecurity('forum post hidden', { userId: req.auth!.user.id, postId: rows[0].id });
+    res.json({ post: { id: rows[0].id, status: 'hidden' } });
+    return;
+  }
+  const exists = await pool.query('SELECT 1 FROM forum_posts WHERE id = $1', [id]);
+  if (exists.rowCount) res.status(409).json({ error: 'Only a flagged post can be hidden. Reload the page to see its current state.' });
+  else res.status(404).json({ error: 'Post not found.' });
+});
+
+// REQ-3.8.10 restore a post to "approved": either one that was hidden, or a flagged one that turns out to be
+// fine. Its flags are cleared, so a later flag brings it back for a fresh look.
+adminRouter.post('/posts/:id/restore', async (req, res) => {
+  const id = String(req.params.id);
+  if (!isRecordId(id)) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `WITH restored AS (
+       UPDATE forum_posts SET status = 'approved' WHERE id = $1 AND status IN ('flagged', 'hidden') RETURNING id
+     ), cleared AS (
+       DELETE FROM forum_flags WHERE post_id IN (SELECT id FROM restored)
+     )
+     SELECT id FROM restored`,
+    [id],
+  );
+  if (rows[0]) {
+    logSecurity('forum post restored', { userId: req.auth!.user.id, postId: rows[0].id });
+    res.json({ post: { id: rows[0].id, status: 'approved' } });
+    return;
+  }
+  const exists = await pool.query('SELECT 1 FROM forum_posts WHERE id = $1', [id]);
+  if (exists.rowCount) res.status(409).json({ error: 'This post is already published.' });
+  else res.status(404).json({ error: 'Post not found.' });
 });
 
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.

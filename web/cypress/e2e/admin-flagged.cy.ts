@@ -1,4 +1,4 @@
-// REQ-3.8.9 Needs the API and web app running (npm run dev) and the accounts from `cd server && npm run seed`.
+// REQ-3.8.9 / 3.8.10 Needs the API and web app running (npm run dev) and the accounts from `cd server && npm run seed`.
 // The test writes its own post in Cultural Exchange and flags it, so the sample posts are never flagged.
 
 function logIn(email: string, password: string) {
@@ -53,6 +53,24 @@ describe('Flagged forum posts', () => {
     cy.viewport(375, 800);
     cy.document().its('documentElement').should((root) => {
       expect(root.scrollWidth).to.be.at.most(root.clientWidth);
+    });
+    cy.viewport(1280, 720);
+
+    // REQ-3.8.10 hide it: the public can no longer open it, then restore it
+    cy.contains('article', title).find('h2 a').invoke('attr', 'href').then((href) => {
+      const api = `/api${href}`;
+      cy.contains('article', title).contains('button', 'Hide').click();
+      cy.get('[role="status"]').should('contain', `“${title}” was hidden.`);
+      cy.request({ url: api, failOnStatusCode: false }).its('status').should('eq', 404);
+
+      cy.contains('button', 'Hidden').click();
+      cy.get('main').should('not.contain', 'Loading');
+      cy.request('/api/admin/flagged-posts?status=hidden').its('body.totalPages').then((totalPages) => {
+        if (Number(totalPages) > 1) cy.get(`button[aria-label="Page ${totalPages}"]`).click();
+      });
+      cy.contains('article', title).contains('button', 'Restore').click();
+      cy.get('[role="status"]').should('contain', `“${title}” was restored.`);
+      cy.request(api).its('status').should('eq', 200);
     });
   });
 });
