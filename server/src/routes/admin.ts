@@ -77,6 +77,29 @@ adminRouter.post('/users/:id/deactivate', async (req, res) => {
   else res.status(404).json({ error: 'User not found.' });
 });
 
+// REQ-3.8.8 reactivate a deactivated account. Any lockout from before is cleared, so the member can log in at once.
+// Sessions ended by the deactivation stay ended.
+adminRouter.post('/users/:id/reactivate', async (req, res) => {
+  const id = String(req.params.id);
+  if (!isRecordId(id)) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `UPDATE users SET status = 'active', failed_login_count = 0, first_failed_login_at = NULL, locked_until = NULL
+     WHERE id = $1 AND status = 'inactive' RETURNING id`,
+    [id],
+  );
+  if (rows[0]) {
+    logSecurity('account reactivated', { userId: req.auth!.user.id, targetUserId: rows[0].id });
+    res.json({ user: { id: rows[0].id, status: 'active' } });
+    return;
+  }
+  const exists = await pool.query('SELECT 1 FROM users WHERE id = $1', [id]);
+  if (exists.rowCount) res.status(409).json({ error: 'This account is already active.' });
+  else res.status(404).json({ error: 'User not found.' });
+});
+
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.
 export function validateReason(body: unknown): { errors: Record<string, string>; value?: string } {
   const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).reason : undefined;

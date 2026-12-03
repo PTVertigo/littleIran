@@ -20,7 +20,7 @@ type AdminUser = {
 type UserPage = { users: AdminUser[]; page: number; total: number; totalPages: number };
 
 // REQ-3.8.6 every registered user with email, name, role and account status, 20 to a page.
-// REQ-3.8.7 any other active account can be deactivated, after a confirmation.
+// REQ-3.8.7 any other active account can be deactivated, after a confirmation. REQ-3.8.8 and reactivated.
 export function AdminUsers({ onMessage }: { onMessage: (message: string) => void }) {
   const { state } = useSession();
   const ownId = state.status === 'signedIn' ? state.user.id : '';
@@ -38,9 +38,9 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
     };
   }, [page]);
 
-  function deactivated(target: AdminUser) {
-    setResult((current) => current && { ...current, users: current.users.map((u) => (u.id === target.id ? { ...u, status: 'inactive' } : u)) });
-    onMessage(`${target.firstName} ${target.lastName}’s account was deactivated.`);
+  function changed(target: AdminUser, status: AdminUser['status']) {
+    setResult((current) => current && { ...current, users: current.users.map((u) => (u.id === target.id ? { ...u, status } : u)) });
+    onMessage(`${target.firstName} ${target.lastName}’s account was ${status === 'active' ? 'reactivated' : 'deactivated'}.`);
   }
 
   return (
@@ -79,7 +79,7 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
                       <time dateTime={user.createdAt}>{formatDateTime(user.createdAt)}</time>
                     </td>
                     <td>
-                      {user.status === 'active' && user.id !== ownId && <DeactivateButton user={user} onDone={deactivated} />}
+                      {user.id !== ownId && <StatusButton key={user.status} user={user} onDone={changed} />}
                     </td>
                   </tr>
                 ))}
@@ -93,41 +93,47 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
   );
 }
 
-function DeactivateButton({ user, onDone }: { user: AdminUser; onDone: (user: AdminUser) => void }) {
+// Deactivating shuts a member out, so it asks first; reactivating can simply be undone, so it does not
+function StatusButton({ user, onDone }: { user: AdminUser; onDone: (user: AdminUser, status: AdminUser['status']) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const name = `${user.firstName} ${user.lastName} (${user.email})`;
 
-  async function deactivate() {
+  async function change(action: 'deactivate' | 'reactivate') {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/deactivate`, { method: 'POST', body: {} });
-      onDone(user);
+      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/${action}`, { method: 'POST', body: {} });
+      onDone(user, action === 'reactivate' ? 'active' : 'inactive');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
       setBusy(false);
     }
   }
 
-  if (!confirming) {
-    return (
-      <button type="button" className="link-button" onClick={() => setConfirming(true)}>
-        Deactivate<span className="visually-hidden"> {name}</span>…
-      </button>
-    );
-  }
   return (
     <>
       {error && <ErrorBanner message={error} />}
-      <button type="button" className="button" autoFocus disabled={busy} onClick={deactivate}>
-        Confirm<span className="visually-hidden"> deactivating {name}</span>
-      </button>{' '}
-      <button type="button" className="link-button" onClick={() => setConfirming(false)}>
-        Cancel
-      </button>
+      {user.status === 'inactive' ? (
+        <button type="button" className="link-button" disabled={busy} onClick={() => change('reactivate')}>
+          Reactivate<span className="visually-hidden"> {name}</span>
+        </button>
+      ) : confirming ? (
+        <>
+          <button type="button" className="button" autoFocus disabled={busy} onClick={() => change('deactivate')}>
+            Confirm<span className="visually-hidden"> deactivating {name}</span>
+          </button>{' '}
+          <button type="button" className="link-button" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button type="button" className="link-button" onClick={() => setConfirming(true)}>
+          Deactivate<span className="visually-hidden"> {name}</span>…
+        </button>
+      )}
     </>
   );
 }

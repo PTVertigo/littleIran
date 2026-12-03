@@ -63,6 +63,7 @@ describe('Administrator endpoints', () => {
       ['get', '/api/admin/submissions'],
       ['get', '/api/admin/users'],
       ['post', '/api/admin/users/1/deactivate'],
+      ['post', '/api/admin/users/1/reactivate'],
       ['post', '/api/admin/businesses/1/approve'],
       ['post', '/api/admin/businesses/1/reject'],
       ['post', '/api/admin/events/1/approve'],
@@ -236,6 +237,77 @@ describe('Administrator endpoints', () => {
 
       expect(res.status).toBe(403);
       expect(await accountStatus(member.id)).toBe('active');
+    });
+  });
+
+  // REQ-3.8.8
+  describe('POST /api/admin/users/:id/reactivate', () => {
+    const reactivate = (id: string, token: string | null = admin.token) => post(`/api/admin/users/${id}/reactivate`, token);
+    const logIn = () => browser(app).post('/api/auth/login').send({ email: 'member@test.com', password: 'Test123@' });
+    const deactivateMember = () => post(`/api/admin/users/${member.id}/deactivate`, admin.token);
+
+    it('makes a deactivated account active, which can then log in', async () => {
+      await deactivateMember();
+
+      const res = await reactivate(member.id);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ user: { id: member.id, status: 'active' } });
+      expect((await logIn()).status).toBe(200);
+    });
+
+    it('does not bring back the sessions that were ended', async () => {
+      await deactivateMember();
+
+      await reactivate(member.id);
+
+      expect((await get('/api/auth/me', member.token)).status).toBe(401);
+    });
+
+    it('clears an earlier lockout', async () => {
+      await deactivateMember();
+      await pool.query("UPDATE users SET failed_login_count = 5, first_failed_login_at = now(), locked_until = now() + interval '30 minutes' WHERE id = $1", [member.id]);
+
+      await reactivate(member.id);
+
+      expect((await logIn()).status).toBe(200);
+    });
+
+    // REQ-4.2.2 / 4.2.3
+    it('logs who reactivated which account, by id only', async () => {
+      await deactivateMember();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await reactivate(member.id);
+
+      expect(warn).toHaveBeenCalledWith('security: account reactivated', { userId: admin.id, targetUserId: member.id });
+      warn.mockRestore();
+    });
+
+    it('answers 409 for an account that is already active, leaving any lockout in place', async () => {
+      await pool.query("UPDATE users SET locked_until = now() + interval '30 minutes' WHERE id = $1", [member.id]);
+
+      const res = await reactivate(member.id);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'This account is already active.' });
+      expect((await logIn()).status).toBe(423);
+    });
+
+    it.each(['999999', 'abc', '1;DROP TABLE users'])('answers 404 for the id "%s"', async (id) => {
+      const res = await reactivate(encodeURIComponent(id));
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'User not found.' });
+    });
+
+    it('changes nothing without the CSRF header', async () => {
+      await deactivateMember();
+
+      const res = await request(app).post(`/api/admin/users/${member.id}/reactivate`);
+
+      expect(res.status).toBe(403);
+      expect((await logIn()).status).toBe(403);
     });
   });
 

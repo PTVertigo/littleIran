@@ -28,7 +28,7 @@ type Kind = 'businesses' | 'events';
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
 // Administrator dashboard. REQ-3.8.1 everything waiting for a decision; REQ-3.8.2 to 3.8.5 approve it, or reject
-// it with the reason the submitter will be shown. REQ-3.8.6 and 3.8.7 the users, and deactivating one.
+// it with the reason the submitter will be shown. REQ-3.8.6 to 3.8.8 the users, deactivating and reactivating them.
 export function AdminPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');

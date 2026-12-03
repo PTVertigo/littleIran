@@ -194,6 +194,7 @@ describe('Admin page', () => {
     expect(init.method).toBe('POST');
     expect(screen.getByRole('table')).toHaveTextContent('Deactivated');
     expect(screen.queryByRole('button', { name: /^Deactivate/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Reactivate Reza/ })).toBeInTheDocument();
   });
 
   it('can cancel a deactivation', async () => {
@@ -215,5 +216,29 @@ describe('Admin page', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Confirm deactivating Reza/ }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This account is already deactivated.');
+  });
+
+  // REQ-3.8.8
+  it('reactivates a deactivated account and announces it', async () => {
+    const fetchMock = mockFetch(user('admin'), userPage([sara]), pending([], []), { status: 200, body: { user: { id: '5', status: 'active' } } });
+    renderApp('/admin');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Reactivate Sara/ }));
+
+    expect(await screen.findByText('Sara Ahmadi’s account was reactivated.')).toHaveAttribute('role', 'status');
+    const [path, init] = fetchMock.mock.calls[3];
+    expect(path).toBe('/api/admin/users/5/reactivate');
+    expect(init.method).toBe('POST');
+    expect(within(screen.getByRole('table')).getByRole('cell', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Deactivate Sara/ })).toBeInTheDocument();
+  });
+
+  it('shows why a reactivation failed', async () => {
+    mockFetch(user('admin'), userPage([sara]), pending([], []), { status: 409, body: { error: 'This account is already active.' } });
+    renderApp('/admin');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Reactivate Sara/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account is already active.');
   });
 });
