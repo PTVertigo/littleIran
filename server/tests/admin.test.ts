@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import request from 'supertest';
 import { browser, sessionToken } from './browser';
 import { createApp } from '../src/app';
@@ -57,32 +58,39 @@ describe('Administrator endpoints', () => {
     member = await signIn('member@test.com', 'user');
   });
 
+  // Every administrator endpoint; a new one belongs in this list
+  const ENDPOINTS = [
+    ['get', '/api/admin/submissions'],
+    ['get', '/api/admin/users'],
+    ['get', '/api/admin/flagged-posts'],
+    ['post', '/api/admin/posts/1/hide'],
+    ['post', '/api/admin/posts/1/restore'],
+    ['delete', '/api/admin/posts/1'],
+    ['post', '/api/admin/users/999/deactivate'],
+    ['post', '/api/admin/users/1/reactivate'],
+    ['post', '/api/admin/businesses/1/approve'],
+    ['post', '/api/admin/businesses/1/reject'],
+    ['post', '/api/admin/events/1/approve'],
+    ['post', '/api/admin/events/1/reject'],
+  ] as const;
+
+  const call = (method: 'get' | 'post' | 'delete', path: string, token: string | null) =>
+    browser(app, token ?? undefined)[method](path).send({ reason: 'x' });
+
   // API-005
   describe('who may use them', () => {
-    it.each([
-      ['get', '/api/admin/submissions'],
-      ['get', '/api/admin/users'],
-      ['get', '/api/admin/flagged-posts'],
-      ['post', '/api/admin/posts/1/hide'],
-      ['post', '/api/admin/posts/1/restore'],
-      ['post', '/api/admin/users/1/deactivate'],
-      ['post', '/api/admin/users/1/reactivate'],
-      ['post', '/api/admin/businesses/1/approve'],
-      ['post', '/api/admin/businesses/1/reject'],
-      ['post', '/api/admin/events/1/approve'],
-      ['post', '/api/admin/events/1/reject'],
-    ])('answers 403 to a member who is not an administrator: %s %s', async (method, path) => {
-      const res = method === 'get' ? await get(path, member.token) : await post(path, member.token, { reason: 'x' });
+    it.each(ENDPOINTS)('answers 403 to a member who is not an administrator: %s %s', async (method, path) => {
+      const res = await call(method, path, member.token);
 
       expect(res.status).toBe(403);
       expect(res.body).toEqual({ error: 'You do not have permission to do that.' });
     });
 
-    it('answers 401 to a visitor with no session', async () => {
-      expect((await get('/api/admin/submissions', null)).status).toBe(401);
-      expect((await get('/api/admin/users', null)).status).toBe(401);
-      expect((await get('/api/admin/users', null)).status).toBe(401);
-      expect((await post('/api/admin/businesses/1/approve', null)).status).toBe(401);
+    it.each(ENDPOINTS)('answers 401 to a visitor with no session: %s %s', async (method, path) => {
+      const res = await call(method, path, null);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: 'Please log in to continue.' });
     });
 
     it('answers 403 and changes nothing when a member tries to approve', async () => {
@@ -100,6 +108,28 @@ describe('Administrator endpoints', () => {
 
       expect(res.status).toBe(403);
       expect((await statusOf('businesses', id)).status).toBe('pending');
+    });
+  });
+
+  // REQ-4.2.1 to 4.2.4
+  describe('when the database fails', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(ENDPOINTS)('answers with a plain 500 and logs no values: %s %s', async (method, path) => {
+      const query = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+      const failure = Object.assign(new Error('relation "secret_table" does not exist'), { detail: 'Key (email)=(member@test.com)' });
+      // The session lookup still works, so the request reaches the endpoint; everything after it fails
+      jest.spyOn(pool, 'query').mockImplementation(((...args: unknown[]) =>
+        String(args[0]).includes('WITH touched') ? query(...args) : Promise.reject(failure)) as never);
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      const res = await call(method, path, admin.token);
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: 'Something went wrong. Please try again.' });
+      const logged = inspect(error.mock.calls, { depth: null });
+      expect(logged).toContain('relation "secret_table" does not exist');
+      expect(logged).not.toContain('member@test.com');
     });
   });
 
@@ -634,6 +664,23 @@ describe('Administrator endpoints', () => {
       await post(`/api/admin/${table}/${id}/reject`, admin.token, { reason });
 
       expect((await statusOf(table, id)).rejection_reason).toBe(reason);
+    });
+
+    // REQ-4.2.2 / 4.2.3
+    it.each([
+      ['approve', 'approved'],
+      ['reject', 'rejected'],
+    ])('logs who decided which submission, by id only: %s', async (action, status) => {
+      const id = await add();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      warn.mockClear(); // forget what earlier tests logged
+
+      await post(`/api/admin/${table}/${id}/${action}`, admin.token, { reason: 'Call Sam at 416 555 0100' });
+      await post(`/api/admin/${table}/${id}/${action}`, admin.token, { reason: 'Again' });
+
+      // Once: the second request changed nothing
+      expect(warn.mock.calls).toEqual([[`security: ${key} ${status}`, { userId: admin.id, [`${key}Id`]: id }]]);
+      warn.mockRestore();
     });
 
     it('answers 409 for a submission that was already decided, and keeps the first decision', async () => {

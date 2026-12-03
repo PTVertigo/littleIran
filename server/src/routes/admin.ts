@@ -230,6 +230,9 @@ function decision(table: 'businesses' | 'events', label: string, action: 'approv
       [id, status, reason],
     );
     if (rows[0]) {
+      // REQ-4.2.2 who decided what. The reason is free text about a member's submission, so it is not logged (4.2.3).
+      const target = table === 'businesses' ? { businessId: rows[0].id } : { eventId: rows[0].id };
+      logSecurity(`${label.toLowerCase()} ${status}`, { userId: req.auth!.user.id, ...target });
       res.json({ [label.toLowerCase()]: { id: rows[0].id, status } });
       return;
     }
