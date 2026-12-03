@@ -168,4 +168,52 @@ describe('Admin page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
     expect(screen.getByText('Nothing is waiting for review.')).toBeInTheDocument();
   });
+
+  // REQ-3.8.7
+  const reza = { ...sara, id: '6', firstName: 'Reza', email: 'reza@example.com', status: 'active' };
+
+  it('offers to deactivate other active accounts only', async () => {
+    mockFetch(user('admin'), userPage([ada, sara, reza]), pending([], []));
+    renderApp('/admin');
+
+    expect(await screen.findByRole('button', { name: /^Deactivate Reza/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Deactivate/ })).toHaveLength(1);
+  });
+
+  it('deactivates an account after confirming, and announces it', async () => {
+    const fetchMock = mockFetch(user('admin'), userPage([reza]), pending([], []), { status: 200, body: { user: { id: '6', status: 'inactive' } } });
+    renderApp('/admin');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Deactivate Reza/ }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await userEvent.click(screen.getByRole('button', { name: /^Confirm deactivating Reza/ }));
+
+    expect(await screen.findByText('Reza Ahmadi’s account was deactivated.')).toHaveAttribute('role', 'status');
+    const [path, init] = fetchMock.mock.calls[3];
+    expect(path).toBe('/api/admin/users/6/deactivate');
+    expect(init.method).toBe('POST');
+    expect(screen.getByRole('table')).toHaveTextContent('Deactivated');
+    expect(screen.queryByRole('button', { name: /^Deactivate/ })).not.toBeInTheDocument();
+  });
+
+  it('can cancel a deactivation', async () => {
+    const fetchMock = mockFetch(user('admin'), userPage([reza]), pending([], []));
+    renderApp('/admin');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Deactivate Reza/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByRole('button', { name: /^Deactivate Reza/ })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows why a deactivation failed', async () => {
+    mockFetch(user('admin'), userPage([reza]), pending([], []), { status: 409, body: { error: 'This account is already deactivated.' } });
+    renderApp('/admin');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Deactivate Reza/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Confirm deactivating Reza/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account is already deactivated.');
+  });
 });

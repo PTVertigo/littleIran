@@ -140,22 +140,22 @@ describe('GET /api/users/me', () => {
     expect(res.body.user.status).toBe('active');
   });
 
-  it('says an account is inactive once it has been deactivated', async () => {
+  // REQ-3.8.7
+  it('stops answering a session once the account has been deactivated', async () => {
     const token = await loginAs();
     await pool.query("UPDATE users SET status = 'inactive'");
 
     const res = await profile(token);
 
-    expect(res.body.user.status).toBe('inactive');
+    expect(res.status).toBe(401);
   });
 
   it('keeps the status when the names are updated, and does not let the request change it', async () => {
-    await pool.query("UPDATE users SET status = 'inactive'");
     const token = await loginAs();
 
-    const res = await update({ firstName: 'Sarah', lastName: 'Rad', status: 'active' }, token);
+    const res = await update({ firstName: 'Sarah', lastName: 'Rad', status: 'inactive' }, token);
 
-    expect(res.body.user.status).toBe('inactive');
+    expect(res.body.user.status).toBe('active');
   });
 
   it('shows the administrator role for an administrator', async () => {

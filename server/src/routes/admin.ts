@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db';
 import { requireAdmin } from '../middleware/admin';
+import { logSecurity } from '../security-log';
 import { USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
 import { isRecordId } from '../validation';
 
@@ -41,6 +42,39 @@ adminRouter.get('/users', async (req, res) => {
     [(paging.page - 1) * USER_PAGE_SIZE],
   );
   res.json({ users: rows, ...pageDetails(paging.page, count.rows[0].total, USER_PAGE_SIZE) });
+});
+
+// REQ-3.8.7 deactivate an account. In one statement the account is marked inactive, any reset link is withdrawn
+// and every session it holds is ended. Administrators cannot deactivate themselves, so one always remains.
+adminRouter.post('/users/:id/deactivate', async (req, res) => {
+  const id = String(req.params.id);
+  const adminId = req.auth!.user.id;
+  if (!isRecordId(id)) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  if (id === String(adminId)) {
+    res.status(409).json({ error: 'You cannot deactivate your own account.' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `WITH changed AS (
+       UPDATE users SET status = 'inactive', reset_token_hash = NULL, reset_token_expires_at = NULL
+       WHERE id = $1 AND status = 'active' RETURNING id
+     ), ended AS (
+       DELETE FROM sessions WHERE user_id IN (SELECT id FROM changed)
+     )
+     SELECT id FROM changed`,
+    [id],
+  );
+  if (rows[0]) {
+    logSecurity('account deactivated', { userId: adminId, targetUserId: rows[0].id });
+    res.json({ user: { id: rows[0].id, status: 'inactive' } });
+    return;
+  }
+  const exists = await pool.query('SELECT 1 FROM users WHERE id = $1', [id]);
+  if (exists.rowCount) res.status(409).json({ error: 'This account is already deactivated.' });
+  else res.status(404).json({ error: 'User not found.' });
 });
 
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.

@@ -608,6 +608,7 @@ main:focus {
 
 /* REQ-3.8.6 wide tables scroll inside their own box, so the page itself never does (REQ-4.4.1) */
 .table-scroll {
+  position: relative; /* keeps the screen-reader text in the buttons inside the box */
   max-width: 100%;
   overflow-x: auto;
 }

@@ -62,6 +62,7 @@ describe('Administrator endpoints', () => {
     it.each([
       ['get', '/api/admin/submissions'],
       ['get', '/api/admin/users'],
+      ['post', '/api/admin/users/1/deactivate'],
       ['post', '/api/admin/businesses/1/approve'],
       ['post', '/api/admin/businesses/1/reject'],
       ['post', '/api/admin/events/1/approve'],
@@ -138,6 +139,103 @@ describe('Administrator endpoints', () => {
 
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: 'Choose a page number from 1 upward.' });
+    });
+  });
+
+  // REQ-3.8.7
+  describe('POST /api/admin/users/:id/deactivate', () => {
+    const deactivate = (id: string, token: string | null = admin.token) => post(`/api/admin/users/${id}/deactivate`, token);
+    const accountStatus = async (id: string) => (await pool.query('SELECT status FROM users WHERE id = $1', [id])).rows[0].status as string;
+    const logIn = (password = 'Test123@') => browser(app).post('/api/auth/login').send({ email: 'member@test.com', password });
+
+    it('marks the account inactive', async () => {
+      const res = await deactivate(member.id);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ user: { id: member.id, status: 'inactive' } });
+      expect(await accountStatus(member.id)).toBe('inactive');
+    });
+
+    it('ends the sessions the member already has', async () => {
+      await deactivate(member.id);
+
+      expect((await get('/api/auth/me', member.token)).status).toBe(401);
+      expect((await pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [member.id])).rowCount).toBe(0);
+      expect((await get('/api/auth/me', admin.token)).status).toBe(200);
+    });
+
+    it('stops the account from logging in, and says why', async () => {
+      await deactivate(member.id);
+
+      const res = await logIn();
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: 'This account has been deactivated. Contact an administrator.' });
+      expect(sessionToken(res)).toBeUndefined();
+    });
+
+    it('does not say an account is deactivated to someone with the wrong password', async () => {
+      await deactivate(member.id);
+
+      const res = await logIn('Wrong123@');
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: 'Invalid credentials' });
+    });
+
+    it('withdraws a password reset link', async () => {
+      await pool.query("UPDATE users SET reset_token_hash = 'abc', reset_token_expires_at = now() + interval '1 hour' WHERE id = $1", [member.id]);
+
+      await deactivate(member.id);
+
+      expect((await pool.query('SELECT reset_token_hash FROM users WHERE id = $1', [member.id])).rows[0].reset_token_hash).toBeNull();
+    });
+
+    // REQ-4.2.2 / 4.2.3
+    it('logs who deactivated which account, by id only', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await deactivate(member.id);
+
+      expect(warn).toHaveBeenCalledWith('security: account deactivated', { userId: admin.id, targetUserId: member.id });
+      warn.mockRestore();
+    });
+
+    it('will not let administrators deactivate themselves', async () => {
+      const res = await deactivate(admin.id);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'You cannot deactivate your own account.' });
+      expect(await accountStatus(admin.id)).toBe('active');
+    });
+
+    it('answers 409 for an account that is already deactivated', async () => {
+      await deactivate(member.id);
+
+      const res = await deactivate(member.id);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'This account is already deactivated.' });
+    });
+
+    it.each(['999999', 'abc', '1;DROP TABLE users'])('answers 404 for the id "%s"', async (id) => {
+      const res = await deactivate(encodeURIComponent(id));
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'User not found.' });
+    });
+
+    it('changes nothing when a member tries it', async () => {
+      await deactivate(admin.id, member.token);
+
+      expect(await accountStatus(admin.id)).toBe('active');
+    });
+
+    it('needs the CSRF header', async () => {
+      const res = await request(app).post(`/api/admin/users/${member.id}/deactivate`);
+
+      expect(res.status).toBe(403);
+      expect(await accountStatus(member.id)).toBe('active');
     });
   });
 

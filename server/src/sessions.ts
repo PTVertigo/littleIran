@@ -23,6 +23,8 @@ export async function touchSession(token: string) {
        UPDATE sessions
        SET expires_at = now() + make_interval(secs => $2)
        WHERE token_hash = $1 AND expires_at > now()
+         -- REQ-3.8.7 a deactivated account has no live sessions
+         AND EXISTS (SELECT 1 FROM users u WHERE u.id = sessions.user_id AND u.status = 'active')
        RETURNING id AS session_id, user_id, expires_at
      )
      SELECT t.session_id AS "sessionId", t.expires_at AS "sessionExpiresAt", ${PUBLIC_USER_COLUMNS}

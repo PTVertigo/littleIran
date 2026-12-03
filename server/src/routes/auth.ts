@@ -12,6 +12,8 @@ import { isStrongPassword, PASSWORD_RULES_MESSAGE } from '../validation';
 // Compared against when the email is unknown so response time does not reveal which emails exist
 const LOCKED_MESSAGE = 'Too many failed attempts. Try again in 30 minutes.';
 
+const DEACTIVATED_MESSAGE = 'This account has been deactivated. Contact an administrator.';
+
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 
 export const authRouter = Router();
@@ -43,6 +45,13 @@ authRouter.post('/login', async (req, res) => {
       return;
     }
     res.status(401).json({ error: 'Invalid credentials' });
+    return;
+  }
+
+  // REQ-3.8.7 said only to someone who knows the password, so it does not reveal which accounts exist
+  if (user.status !== 'active') {
+    logSecurity('login refused for deactivated account', { userId: user.id });
+    res.status(403).json({ error: DEACTIVATED_MESSAGE });
     return;
   }
 

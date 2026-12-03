@@ -1,4 +1,4 @@
-// REQ-3.8.1 to 3.8.6 / API-005 Needs the API and web app running (npm run dev) and the accounts from
+// REQ-3.8.1 to 3.8.7 / API-005 Needs the API and web app running (npm run dev) and the accounts from
 // `cd server && npm run seed` (admin@test.com / Admin123@, test@test.com / Test123@). Each test submits its own
 // listing as a throwaway member and decides only that one, so other pending items are left alone.
 
@@ -139,5 +139,35 @@ describe('Administrator approval', () => {
       cy.contains('tr', 'admin@test.com').should('contain', 'Administrator').and('contain', 'Active');
     });
     cy.get('table').should('not.contain', 'Admin123@');
+  });
+
+  // REQ-3.8.7
+  it('deactivates a member, who then cannot log in', () => {
+    const email = `cypress-deactivate-${Date.now()}@example.com`;
+    cy.request({ url: '/api/auth/me', failOnStatusCode: false });
+    csrfHeaders().then((headers) => {
+      cy.request({ method: 'POST', url: '/api/users', headers, body: { email, password: 'OldPass1!', firstName: 'Rule', lastName: 'Breaker' } });
+    });
+
+    logIn('admin@test.com', 'Admin123@');
+    // The newest account is on the last page of the list
+    cy.request('/api/admin/users').its('body.totalPages').then((totalPages) => {
+      cy.visit('/admin');
+      cy.get('table').should('be.visible');
+      if (Number(totalPages) > 1) cy.get(`button[aria-label="Page ${totalPages}"]`).click();
+    });
+
+    cy.contains('tr', email).contains('button', 'Deactivate').click();
+    cy.contains('tr', email).contains('button', 'Confirm').click();
+
+    cy.get('[role="status"]').should('contain', 'Rule Breaker’s account was deactivated.');
+    cy.contains('tr', email).should('contain', 'Deactivated').find('button').should('not.exist');
+
+    cy.clearCookies();
+    cy.visit('/login');
+    cy.get('input[type="email"]').type(email);
+    cy.get('input[type="password"]').type('OldPass1!{enter}');
+    cy.contains('[role="alert"]', 'This account has been deactivated.');
+    cy.location('pathname').should('eq', '/login');
   });
 });
