@@ -605,3 +605,21 @@ main:focus {
   padding-inline-start: 1rem;
   border-inline-start: 2px solid var(--border, #ccc);
 }
+
+/* REQ-3.8.6 wide tables scroll inside their own box, so the page itself never does (REQ-4.4.1) */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.data-table {
+  border-collapse: collapse;
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+.data-table th,
+.data-table td {
+  padding: var(--space-1) var(--space-4) var(--space-1) 0;
+  text-align: left;
+  white-space: nowrap;
+}

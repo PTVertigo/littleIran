@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db';
 import { requireAdmin } from '../middleware/admin';
+import { USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
 import { isRecordId } from '../validation';
 
 export const adminRouter = Router();
@@ -23,6 +24,23 @@ adminRouter.get('/submissions', async (_req, res) => {
      WHERE e.status = 'pending' ORDER BY e.created_at, e.id`,
   );
   res.json({ businesses: businesses.rows, events: events.rows });
+});
+
+// REQ-3.8.6 every registered user with email, name, role and account status, oldest account first, 20 to a page.
+// Password hashes, reset tokens and lockout counters are never selected.
+adminRouter.get('/users', async (req, res) => {
+  const paging = parsePage(req.query.page);
+  if ('error' in paging) {
+    res.status(400).json({ error: paging.error });
+    return;
+  }
+  const count = await pool.query('SELECT count(*)::int AS total FROM users');
+  const { rows } = await pool.query(
+    `SELECT id, email, first_name AS "firstName", last_name AS "lastName", role, status, created_at AS "createdAt"
+     FROM users ORDER BY created_at, id LIMIT ${USER_PAGE_SIZE} OFFSET $1`,
+    [(paging.page - 1) * USER_PAGE_SIZE],
+  );
+  res.json({ users: rows, ...pageDetails(paging.page, count.rows[0].total, USER_PAGE_SIZE) });
 });
 
 // The reason a submitter is shown (REQ-3.6.2). Required, kept as typed, escaped where it is shown.

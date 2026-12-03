@@ -61,6 +61,7 @@ describe('Administrator endpoints', () => {
   describe('who may use them', () => {
     it.each([
       ['get', '/api/admin/submissions'],
+      ['get', '/api/admin/users'],
       ['post', '/api/admin/businesses/1/approve'],
       ['post', '/api/admin/businesses/1/reject'],
       ['post', '/api/admin/events/1/approve'],
@@ -74,6 +75,8 @@ describe('Administrator endpoints', () => {
 
     it('answers 401 to a visitor with no session', async () => {
       expect((await get('/api/admin/submissions', null)).status).toBe(401);
+      expect((await get('/api/admin/users', null)).status).toBe(401);
+      expect((await get('/api/admin/users', null)).status).toBe(401);
       expect((await post('/api/admin/businesses/1/approve', null)).status).toBe(401);
     });
 
@@ -92,6 +95,49 @@ describe('Administrator endpoints', () => {
 
       expect(res.status).toBe(403);
       expect((await statusOf('businesses', id)).status).toBe('pending');
+    });
+  });
+
+  // REQ-3.8.6
+  describe('GET /api/admin/users', () => {
+    it('lists every user with email, name, role and status, oldest account first', async () => {
+      await pool.query("UPDATE users SET status = 'inactive' WHERE id = $1", [member.id]);
+
+      const res = await get('/api/admin/users', admin.token);
+
+      expect(res.status).toBe(200);
+      expect(res.body.users).toEqual([
+        { id: admin.id, email: 'admin@test.com', firstName: 'Ada', lastName: 'admin', role: 'admin', status: 'active', createdAt: expect.any(String) },
+        { id: member.id, email: 'member@test.com', firstName: 'Ada', lastName: 'user', role: 'user', status: 'inactive', createdAt: expect.any(String) },
+      ]);
+      expect(res.body).toMatchObject({ page: 1, pageSize: 20, total: 2, totalPages: 1 });
+    });
+
+    it('never sends password hashes, reset tokens or lockout details', async () => {
+      const res = await get('/api/admin/users', admin.token);
+
+      expect(JSON.stringify(res.body)).not.toMatch(/password|hash|reset|failed|locked/i);
+    });
+
+    it('shows 20 to a page', async () => {
+      await pool.query(
+        `INSERT INTO users (email, password_hash, first_name, last_name)
+         SELECT 'user' || n || '@test.com', 'x', 'Bulk', 'User' || n FROM generate_series(1, 23) n`,
+      );
+
+      const first = await get('/api/admin/users?page=1', admin.token);
+      const second = await get('/api/admin/users?page=2', admin.token);
+
+      expect(first.body.users).toHaveLength(20);
+      expect(second.body.users).toHaveLength(5);
+      expect(second.body).toMatchObject({ page: 2, total: 25, totalPages: 2 });
+    });
+
+    it.each(['0', 'abc', '-1', '1e3'])('refuses the page number %s', async (page) => {
+      const res = await get(`/api/admin/users?page=${page}`, admin.token);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Choose a page number from 1 upward.' });
     });
   });
 

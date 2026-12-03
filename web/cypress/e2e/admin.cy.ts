@@ -1,4 +1,4 @@
-// REQ-3.8.1 to 3.8.5 / API-005 Needs the API and web app running (npm run dev) and the accounts from
+// REQ-3.8.1 to 3.8.6 / API-005 Needs the API and web app running (npm run dev) and the accounts from
 // `cd server && npm run seed` (admin@test.com / Admin123@, test@test.com / Test123@). Each test submits its own
 // listing as a throwaway member and decides only that one, so other pending items are left alone.
 
@@ -72,6 +72,7 @@ describe('Administrator approval', () => {
     cy.contains('h1', 'Not allowed');
 
     cy.request({ url: '/api/admin/submissions', failOnStatusCode: false }).its('status').should('eq', 403);
+    cy.request({ url: '/api/admin/users', failOnStatusCode: false }).its('status').should('eq', 403);
     csrfHeaders().then((headers) => {
       cy.request({ method: 'POST', url: '/api/admin/businesses/1/approve', headers, failOnStatusCode: false }).its('status').should('eq', 403);
     });
@@ -111,5 +112,32 @@ describe('Administrator approval', () => {
       cy.request({ url: `/api/events/${ids.event}`, failOnStatusCode: false }).its('status').should('eq', 404);
       cy.contains('article', ids.businessName).should('exist');
     });
+  });
+
+  // REQ-4.4.1
+  it('fits the user list on a phone screen', () => {
+    logIn('admin@test.com', 'Admin123@');
+    cy.viewport(375, 800);
+    cy.visit('/admin');
+
+    cy.get('table').should('be.visible');
+    cy.document().its('documentElement').should((root) => {
+      expect(root.scrollWidth).to.be.at.most(root.clientWidth);
+    });
+  });
+
+  // REQ-3.8.6
+  it('lists the users with email, name, role and status', () => {
+    logIn('admin@test.com', 'Admin123@');
+    cy.get('nav a[href="/admin"]').click();
+
+    cy.contains('h2', /^Users \(\d+\)$/);
+    cy.get('table').within(() => {
+      cy.contains('th', 'Email');
+      cy.contains('th', 'Role');
+      cy.contains('th', 'Status');
+      cy.contains('tr', 'admin@test.com').should('contain', 'Administrator').and('contain', 'Active');
+    });
+    cy.get('table').should('not.contain', 'Admin123@');
   });
 });

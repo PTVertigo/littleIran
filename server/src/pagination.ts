@@ -18,3 +18,5 @@ export function pageDetails(page: number, total: number, pageSize = PAGE_SIZE) {
   // An empty list still has one (empty) page, so "page 1 of 1" is always true
   return { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
 }
+// REQ-3.8.6 the administrator's user list is shown 20 to a page
+export const USER_PAGE_SIZE = 20;

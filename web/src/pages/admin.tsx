@@ -5,6 +5,7 @@ import { Spinner } from '../components/spinner';
 import { TextAreaField } from '../components/text-area-field';
 import { ApiError, apiRequest } from '../lib/api';
 import { formatDateTime } from '../lib/format';
+import { AdminUsers } from './admin-users';
 
 const REASON_MAX = 500;
 
@@ -27,7 +28,7 @@ type Kind = 'businesses' | 'events';
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
 // Administrator dashboard. REQ-3.8.1 everything waiting for a decision; REQ-3.8.2 to 3.8.5 approve it, or reject
-// it with the reason the submitter will be shown.
+// it with the reason the submitter will be shown. REQ-3.8.6 the list of users.
 export function AdminPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
@@ -67,6 +68,7 @@ export function AdminPage() {
           <SubmissionList heading="Events" kind="events" items={pending.events} onDecided={decided} />
         </>
       )}
+      <AdminUsers />
     </section>
   );
 }
