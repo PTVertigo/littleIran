@@ -101,6 +101,33 @@ describe('Administrator endpoints', () => {
       expect((await statusOf('businesses', id)).status).toBe('pending');
     });
 
+    // REQ-4.1 another site can make an administrator's browser send the cookie, but not the CSRF header
+    it.each(ENDPOINTS.filter(([method]) => method !== 'get'))('refuses %s %s without the CSRF header, even with an administrator session', async (method, path) => {
+      const res = await request(app)[method](path).set('Cookie', `sid=${admin.token}`).send({ reason: 'x' });
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: 'This page is out of date. Refresh it and try again.' });
+    });
+
+    // SEC-001 (REQ-4.1.1)
+    it.each([
+      ['post', '/api/admin/users/:id/deactivate'],
+      ['post', '/api/admin/users/:id/reactivate'],
+      ['post', '/api/admin/posts/:id/hide'],
+      ['post', '/api/admin/posts/:id/restore'],
+      ['delete', '/api/admin/posts/:id'],
+      ['post', '/api/admin/businesses/:id/approve'],
+      ['post', '/api/admin/events/:id/reject'],
+      ['get', '/api/admin/users?page=:id'],
+      ['get', '/api/admin/flagged-posts?status=:id'],
+      ['get', '/api/admin/flagged-posts?page=:id'],
+    ] as const)('treats SQL in %s %s as a bad value, not as SQL', async (method, path) => {
+      const res = await call(method, path.replace(':id', encodeURIComponent("1' OR '1'='1'; DROP TABLE users;--")), admin.token);
+
+      expect([400, 404]).toContain(res.status);
+      expect((await pool.query("SELECT count(*)::int AS n FROM users WHERE status = 'active'")).rows[0].n).toBe(2);
+    });
+
     it('needs the CSRF header on a decision', async () => {
       const id = await addBusiness();
 

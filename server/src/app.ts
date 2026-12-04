@@ -27,6 +27,12 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     res.status(413).json({ error: 'That request is too large.' });
     return;
   }
+  // PostgreSQL cannot store a null character in text and says so with this code (character_not_in_repertoire).
+  // Only crafted input contains one, so it is the sender's mistake, whichever field carried it.
+  if (err.code === '22021') {
+    res.status(400).json({ error: 'That text contains characters that are not allowed.' });
+    return;
+  }
   // Other mistakes by the client, such as a malformed address, are not server failures
   const status = err.status ?? err.statusCode;
   if (status >= 400 && status < 500) {
