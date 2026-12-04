@@ -5,6 +5,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { TextAreaField } from '../components/text-area-field';
 import { ApiError, apiRequest } from '../lib/api';
+import { focusOnMount } from '../lib/focus';
 import { formatDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 
@@ -29,6 +30,8 @@ export function Comments({ postId }: { postId: string }) {
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [error, setError] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  // The comment whose reply form was just closed: its Reply button gets the focus back
+  const [repliedTo, setRepliedTo] = useState<string | null>(null);
 
   const load = () =>
     apiRequest<{ comments: Comment[] }>(`/api/forum/posts/${encodeURIComponent(postId)}/comments`)
@@ -59,7 +62,7 @@ export function Comments({ postId }: { postId: string }) {
               <CommentView comment={comment} />
               {signedIn && replyTo !== comment.id && (
                 <p>
-                  <button type="button" className="link-button" onClick={() => setReplyTo(comment.id)}>
+                  <button type="button" className="link-button" autoFocus={repliedTo === comment.id} onClick={() => setReplyTo(comment.id)}>
                     Reply<span className="visually-hidden"> to {comment.authorName ?? 'a former member'}</span>
                   </button>
                 </p>
@@ -78,9 +81,13 @@ export function Comments({ postId }: { postId: string }) {
                         parentId={comment.id}
                         label={`Reply to ${comment.authorName ?? 'a former member'}`}
                         submitLabel="Post reply"
-                        onCancel={() => setReplyTo(null)}
+                        onCancel={() => {
+                          setReplyTo(null);
+                          setRepliedTo(comment.id);
+                        }}
                         onPosted={() => {
                           setReplyTo(null);
+                          setRepliedTo(comment.id);
                           return load();
                         }}
                       />
@@ -158,6 +165,8 @@ function CommentForm(props: {
       {error && <ErrorBanner message={error} />}
       <TextAreaField
         label={props.label}
+        // A reply form opens in place of the button that asked for it
+        autoFocus={props.parentId !== null}
         value={content}
         rows={3}
         maxLength={COMMENT_MAX}
@@ -183,6 +192,7 @@ function CommentForm(props: {
 export function FlagPost({ postId }: { postId: string }) {
   const { state } = useSession();
   const [open, setOpen] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [reason, setReason] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -197,7 +207,7 @@ export function FlagPost({ postId }: { postId: string }) {
   }
   if (sent) {
     return (
-      <p role="status" className="success-banner">
+      <p role="status" ref={focusOnMount} tabIndex={-1} className="success-banner">
         Thank you. The administrators will review this post.
       </p>
     );
@@ -205,7 +215,7 @@ export function FlagPost({ postId }: { postId: string }) {
   if (!open) {
     return (
       <p>
-        <button type="button" className="link-button" onClick={() => setOpen(true)}>
+        <button type="button" className="link-button" autoFocus={cancelled} onClick={() => setOpen(true)}>
           Report this post
         </button>
       </p>
@@ -232,6 +242,7 @@ export function FlagPost({ postId }: { postId: string }) {
       {error && <ErrorBanner message={error} />}
       <TextAreaField
         label="Why are you reporting it? (optional)"
+        autoFocus
         value={reason}
         rows={3}
         maxLength={FLAG_REASON_MAX}
@@ -242,7 +253,13 @@ export function FlagPost({ postId }: { postId: string }) {
         <button type="submit" className="button" disabled={loading}>
           {loading ? 'Sending…' : 'Send report'}
         </button>{' '}
-        <button type="button" className="link-button" onClick={() => setOpen(false)}>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            setOpen(false);
+            setCancelled(true);
+          }}>
           Cancel
         </button>
       </p>

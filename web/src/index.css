@@ -236,6 +236,8 @@ main:focus {
 
 .card {
   height: 100%;
+  /* WCAG 1.4.10 a long email or web address wraps instead of widening the page on a narrow screen */
+  overflow-wrap: anywhere;
   padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import { DeletePost } from '../components/delete-post';
@@ -44,6 +44,9 @@ export function AdminFlaggedPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
+  const movedPage = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -61,6 +64,19 @@ export function AdminFlaggedPage() {
     };
   }, [view, page, changes]);
 
+  // The page buttons are below the list, so after using them focus goes back up to the top of the new page
+  useEffect(() => {
+    if (result && movedPage.current) {
+      movedPage.current = false;
+      countRef.current?.focus();
+    }
+  }, [result]);
+
+  function changePage(next: number) {
+    movedPage.current = true;
+    setPage(next);
+  }
+
   function show(next: View) {
     setView(next);
     setPage(1);
@@ -70,6 +86,8 @@ export function AdminFlaggedPage() {
   function done(post: FlaggedPost, action: Action) {
     setMessage(`“${post.title}” was ${OUTCOMES[action]}.`);
     setChanges((count) => count + 1);
+    // The card and its buttons are about to go
+    statusRef.current?.focus();
   }
 
   return (
@@ -90,18 +108,18 @@ export function AdminFlaggedPage() {
         </ul>
       </div>
       {/* A status message, so a screen reader announces each decision */}
-      <p role="status" className={message ? 'success-banner' : undefined}>
+      <p role="status" ref={statusRef} tabIndex={-1} className={message ? 'success-banner' : undefined}>
         {message}
       </p>
       {error ? (
         <ErrorBanner message={error} />
-      ) : !result || result.view !== view || result.page !== page ? (
+      ) : !result || result.view !== view ? (
         <Spinner label="Loading posts" />
       ) : result.total === 0 ? (
         <p>{view === 'flagged' ? 'No posts are waiting for review.' : 'No posts are hidden.'}</p>
       ) : (
         <>
-          <p>
+          <p ref={countRef} tabIndex={-1}>
             {result.total} {result.total === 1 ? 'post is' : 'posts are'} {view === 'flagged' ? 'waiting for review' : 'hidden'}.
           </p>
           <ul className="comment-list">
@@ -111,7 +129,7 @@ export function AdminFlaggedPage() {
               </li>
             ))}
           </ul>
-          <Pagination page={result.page} totalPages={result.totalPages} label="Flagged posts pages" onChange={setPage} />
+          <Pagination page={result.page} totalPages={result.totalPages} label="Flagged posts pages" onChange={changePage} />
         </>
       )}
     </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ErrorBanner } from '../components/error-banner';
 import { Pagination } from '../components/pagination';
@@ -27,6 +27,9 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<UserPage | null>(null);
   const [error, setError] = useState('');
+  const [changedId, setChangedId] = useState('');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const movedPage = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -38,17 +41,34 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
     };
   }, [page]);
 
+  // The page buttons are below the table, so after using them focus goes back up to the heading of the new page
+  useEffect(() => {
+    if (result && movedPage.current) {
+      movedPage.current = false;
+      headingRef.current?.focus();
+    }
+  }, [result]);
+
+  function changePage(next: number) {
+    movedPage.current = true;
+    setChangedId('');
+    setPage(next);
+  }
+
   function changed(target: AdminUser, status: AdminUser['status']) {
+    setChangedId(target.id);
     setResult((current) => current && { ...current, users: current.users.map((u) => (u.id === target.id ? { ...u, status } : u)) });
     onMessage(`${target.firstName} ${target.lastName}’s account was ${status === 'active' ? 'reactivated' : 'deactivated'}.`);
   }
 
   return (
     <section aria-labelledby="users-heading">
-      <h2 id="users-heading">Users{result ? ` (${result.total})` : ''}</h2>
+      <h2 id="users-heading" ref={headingRef} tabIndex={-1}>
+        Users{result ? ` (${result.total})` : ''}
+      </h2>
       {error ? (
         <ErrorBanner message={error} />
-      ) : !result || result.page !== page ? (
+      ) : !result ? (
         <Spinner label="Loading users" />
       ) : (
         <>
@@ -79,14 +99,14 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
                       <time dateTime={user.createdAt}>{formatDateTime(user.createdAt)}</time>
                     </td>
                     <td>
-                      {user.id !== ownId && <StatusButton key={user.status} user={user} onDone={changed} />}
+                      {user.id !== ownId && <StatusButton key={user.status} user={user} takeFocus={user.id === changedId} onDone={changed} />}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination page={result.page} totalPages={result.totalPages} label="Users pages" onChange={setPage} />
+          <Pagination page={result.page} totalPages={result.totalPages} label="Users pages" onChange={changePage} />
         </>
       )}
     </section>
@@ -94,8 +114,9 @@ export function AdminUsers({ onMessage }: { onMessage: (message: string) => void
 }
 
 // Deactivating shuts a member out, so it asks first; reactivating can simply be undone, so it does not
-function StatusButton({ user, onDone }: { user: AdminUser; onDone: (user: AdminUser, status: AdminUser['status']) => void }) {
+function StatusButton({ user, takeFocus, onDone }: { user: AdminUser; takeFocus: boolean; onDone: (user: AdminUser, status: AdminUser['status']) => void }) {
   const [confirming, setConfirming] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const name = `${user.firstName} ${user.lastName} (${user.email})`;
@@ -117,7 +138,7 @@ function StatusButton({ user, onDone }: { user: AdminUser; onDone: (user: AdminU
     <>
       {error && <ErrorBanner message={error} />}
       {user.status === 'inactive' ? (
-        <button type="button" className="link-button" disabled={busy} onClick={() => change('reactivate')}>
+        <button type="button" className="link-button" autoFocus={takeFocus} disabled={busy} onClick={() => change('reactivate')}>
           Reactivate<span className="visually-hidden"> {name}</span>
         </button>
       ) : confirming ? (
@@ -125,12 +146,18 @@ function StatusButton({ user, onDone }: { user: AdminUser; onDone: (user: AdminU
           <button type="button" className="button" autoFocus disabled={busy} onClick={() => change('deactivate')}>
             Confirm<span className="visually-hidden"> deactivating {name}</span>
           </button>{' '}
-          <button type="button" className="link-button" onClick={() => setConfirming(false)}>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setConfirming(false);
+              setCancelled(true);
+            }}>
             Cancel
           </button>
         </>
       ) : (
-        <button type="button" className="link-button" onClick={() => setConfirming(true)}>
+        <button type="button" className="link-button" autoFocus={takeFocus || cancelled} onClick={() => setConfirming(true)}>
           Deactivate<span className="visually-hidden"> {name}</span>…
         </button>
       )}

@@ -1,5 +1,6 @@
-// ACC-001 to ACC-005 (REQ-4.3.x, WCAG 2.1 A and AA) checked with axe-core in a real browser.
-// Needs the API and web app running (npm run dev) and the account from `cd server && npm run seed`.
+// ACC-001 to ACC-005 (REQ-4.3.x, WCAG 2.1 A and AA) checked with axe-core in a real browser. Every page and state
+// below is checked three times: light colours, dark colours, and 320px wide (WCAG 1.4.10, no sideways scrolling).
+// Needs the API and web app running (npm run dev) and the accounts from `cd server && npm run seed`.
 
 import type { AxeResults } from 'axe-core';
 
@@ -23,11 +24,44 @@ function expectNoViolations() {
   });
 }
 
-function logIn() {
+// WCAG 1.4.10 at 320px the page never scrolls sideways (a wide table scrolls inside its own box)
+function expectNoSidewaysScroll() {
+  cy.get('main h1, main article h1').should('be.visible');
+  cy.document().its('documentElement').should((root) => {
+    const wide = [...root.querySelectorAll('main *, header *')]
+      .filter((el) => el.getBoundingClientRect().right > root.clientWidth + 1 && !el.closest('.table-scroll'))
+      .map((el) => `${el.tagName.toLowerCase()}.${el.className} "${el.textContent?.slice(0, 30)}"`);
+    expect(root.scrollWidth, wide.slice(0, 5).join(' | ')).to.be.at.most(root.clientWidth);
+  });
+}
+
+// What each page is checked for; each describe block below picks one
+let check = expectNoViolations;
+
+function logIn(email = 'test@test.com', password = 'Test123@') {
   cy.visit('/login');
-  cy.get('input[type="email"]').type('test@test.com');
-  cy.get('input[type="password"]').type('Test123@{enter}');
+  cy.get('input[type="email"]').type(email);
+  cy.get('input[type="password"]').type(`${password}{enter}`);
   cy.location('pathname').should('eq', '/dashboard');
+}
+
+const logInAsAdmin = () => logIn('admin@test.com', 'Admin123@');
+
+// A state-changing API call as whoever is logged in
+function api(method: string, url: string, body: object = {}) {
+  return cy.getCookie('csrf_token').then((csrf) => cy.request({ method, url, body, headers: { 'X-CSRF-Token': csrf?.value ?? '' } }));
+}
+
+// A post of the member's own to report, moderate and delete, so the sample posts are left alone
+function withNewPost(use: (id: string, title: string) => void) {
+  const title = `Axe moderation ${Date.now()}`;
+  logIn();
+  cy.request('/api/categories?type=forum').its('body.categories').then((categories) => {
+    const category = categories.find((c: { name: string }) => c.name === 'Cultural Exchange');
+    api('POST', '/api/forum/posts', { title, categoryId: category.id, content: 'A post with a very long address: https://example.com/' + 'a'.repeat(80) })
+      .its('body.post.id')
+      .then((id) => use(id, title));
+  });
 }
 
 const publicPages = [
@@ -43,19 +77,19 @@ const publicPages = [
   ['page not found', '/no-such-page'],
 ];
 
-describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
+function pageChecks() {
   publicPages.forEach(([name, path]) => {
     it(`${name} page has no violations`, () => {
       cy.visit(path);
       // The page shows a spinner while it checks for a session, so wait for real content
       cy.get('main h1').should('be.visible');
-      expectNoViolations();
+      check();
     });
   });
 
   it('dashboard has no violations', () => {
     logIn();
-    expectNoViolations();
+    check();
   });
 
   it('business directory filtered by a category has no violations', () => {
@@ -63,26 +97,26 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     // Wait for the buttons and the results, so the pressed button's colours are what gets scanned
     cy.get('.chip[aria-pressed="true"]').should('contain', 'Retail');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('second page of the business directory has no violations', () => {
     cy.visit('/businesses?page=2');
     cy.get('nav[aria-label="Business pages"] [aria-current="page"]').should('have.text', '2');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('business search results have no violations', () => {
     cy.visit('/businesses?search=restaurant');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('business search with no results has no violations', () => {
     cy.visit('/businesses?search=zzzzzz');
     cy.contains('No businesses match');
-    expectNoViolations();
+    check();
   });
 
   it('add a business page has no violations', () => {
@@ -90,7 +124,7 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.visit('/businesses/new');
     cy.contains('h1', 'Add a business');
     cy.get('select').should('be.visible');
-    expectNoViolations();
+    check();
   });
 
   it('add a business page showing its errors has no violations', () => {
@@ -99,14 +133,14 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.get('select').should('be.visible');
     cy.contains('button', 'Submit for review').click();
     cy.get('.field__error').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('second page of the events has no violations', () => {
     cy.visit('/events?page=2');
     cy.get('nav[aria-label="Event pages"] [aria-current="page"]').should('have.text', '2');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('events filtered by a category have no violations', () => {
@@ -114,19 +148,19 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     // Wait for the buttons and the results, so the pressed button's colours are what gets scanned
     cy.get('.chip[aria-pressed="true"]').should('contain', 'Cultural Events');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('event search results have no violations', () => {
     cy.visit('/events?search=persian');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('event search with no results has no violations', () => {
     cy.visit('/events?search=zzzzzz');
     cy.contains('No events match');
-    expectNoViolations();
+    check();
   });
 
   it('add an event page has no violations', () => {
@@ -134,7 +168,7 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.visit('/events/new');
     cy.contains('h1', 'Add an event');
     cy.get('select').should('be.visible');
-    expectNoViolations();
+    check();
   });
 
   it('add an event page showing its errors has no violations', () => {
@@ -143,14 +177,14 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.get('select').should('be.visible');
     cy.contains('button', 'Submit for review').click();
     cy.get('.field__error').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
 
   it('business detail page has no violations', () => {
     cy.request('/api/businesses').its('body.businesses.0.id').then((id) => {
       cy.visit(`/businesses/${id}`);
       cy.contains('h2', 'Contact');
-      expectNoViolations();
+      check();
     });
   });
 
@@ -158,7 +192,7 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.request('/api/events').its('body.events.0.id').then((id) => {
       cy.visit(`/events/${id}`);
       cy.contains('h2', 'Organizer');
-      expectNoViolations();
+      check();
     });
   });
 
@@ -166,10 +200,10 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.request('/api/categories?type=forum').its('body.categories.0.id').then((id) => {
       cy.visit(`/forum/categories/${id}`);
       cy.get('article').should('have.length.at.least', 1);
-      expectNoViolations();
+      check();
       cy.visit(`/forum/categories/${id}?page=2`);
       cy.get('nav[aria-label="Forum post pages"] [aria-current="page"]').should('have.text', '2');
-      expectNoViolations();
+      check();
     });
   });
 
@@ -177,17 +211,17 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.visit('/forum/search?category=General%20Discussion');
     cy.get('.chip[aria-pressed="true"]').should('contain', 'General Discussion');
     cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
     cy.visit('/forum/search?search=zzzzzz');
     cy.contains('No posts match');
-    expectNoViolations();
+    check();
   });
 
   it('forum post page has no violations', () => {
     cy.request('/api/forum/posts').its('body.posts.0.id').then((id) => {
       cy.visit(`/forum/posts/${id}`);
       cy.get('article h1').should('be.visible');
-      expectNoViolations();
+      check();
     });
   });
 
@@ -206,14 +240,11 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     });
     cy.contains('article', 'Axe check');
     cy.contains('button', 'Reply').click();
-    expectNoViolations();
+    check();
   });
 
   it('admin page, with its rejection form open, has no violations', () => {
-    cy.visit('/login');
-    cy.get('input[type="email"]').type('admin@test.com');
-    cy.get('input[type="password"]').type('Admin123@{enter}');
-    cy.location('pathname').should('eq', '/dashboard');
+    logInAsAdmin();
 
     // A fresh database has nothing pending, so submit an event for this test to open the form on
     const title = `Axe Review ${Date.now()}`;
@@ -232,21 +263,18 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.visit('/admin');
     cy.contains('h1', 'Administration');
     cy.contains('article', title).should('be.visible');
-    expectNoViolations();
+    check();
     cy.contains('button', `Reject ${title}`).click();
     cy.contains('article', title).find('textarea').should('be.visible');
-    expectNoViolations();
+    check();
   });
 
   it('flagged posts page has no violations', () => {
-    cy.visit('/login');
-    cy.get('input[type="email"]').type('admin@test.com');
-    cy.get('input[type="password"]').type('Admin123@{enter}');
-    cy.location('pathname').should('eq', '/dashboard');
+    logInAsAdmin();
     cy.visit('/admin/flagged-posts');
     cy.contains('h1', 'Flagged forum posts');
     cy.get('main').should('not.contain', 'Loading');
-    expectNoViolations();
+    check();
   });
 
   it('my submissions page has no violations', () => {
@@ -254,24 +282,24 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.visit('/submissions');
     cy.contains('h1', 'My submissions');
     cy.get('main').should('not.contain', 'Loading');
-    expectNoViolations();
+    check();
   });
 
   it('new forum post page, empty and showing its errors, has no violations', () => {
     logIn();
     cy.visit('/forum/posts/new');
     cy.get('select').should('be.visible');
-    expectNoViolations();
+    check();
     cy.contains('button', 'Publish post').click();
     cy.get('.field__error').should('have.length', 3);
-    expectNoViolations();
+    check();
   });
 
   it('profile page has no violations', () => {
     logIn();
     cy.visit('/profile');
     cy.contains('dt', 'Email');
-    expectNoViolations();
+    check();
   });
 
   it('public profile page has no violations', () => {
@@ -279,7 +307,7 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     cy.request('/api/users/me').its('body.user.id').then((id) => {
       cy.visit(`/users/${id}`);
       cy.contains('dt', 'Submissions');
-      expectNoViolations();
+      check();
     });
   });
 
@@ -287,22 +315,102 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
     logIn();
     cy.visit('/profile/edit');
     cy.contains('h1', 'Edit profile');
-    expectNoViolations();
+    check();
   });
 
   it('change password page has no violations', () => {
     logIn();
     cy.visit('/change-password');
     cy.contains('h1', 'Change password');
-    expectNoViolations();
+    check();
   });
 
   it('a form showing its errors has no violations', () => {
     cy.visit('/register');
     cy.contains('button', 'Create account').click();
     cy.get('.field__error').should('have.length.at.least', 1);
-    expectNoViolations();
+    check();
   });
+
+  it('the form for reporting a post has no violations', () => {
+    withNewPost((id) => {
+      cy.visit(`/forum/posts/${id}`);
+      cy.contains('button', 'Report this post').click();
+      cy.contains('label', 'Why are you reporting it?');
+      check();
+    });
+  });
+
+  it('flagged posts, the delete confirmation and the hidden list have no violations', () => {
+    withNewPost((id, title) => {
+      api('POST', `/api/forum/posts/${id}/flag`, { reason: 'Looks like spam.' });
+      cy.clearCookies();
+      logInAsAdmin();
+
+      cy.visit(`/forum/posts/${id}`);
+      cy.contains('button', `Delete ${title}`).click();
+      cy.contains('button', 'Delete permanently');
+      check();
+
+      cy.visit('/admin/flagged-posts');
+      cy.get('article').should('exist');
+      check();
+
+      api('POST', `/api/admin/posts/${id}/hide`);
+      cy.visit('/admin/flagged-posts');
+      cy.contains('button', 'Hidden').click();
+      cy.get('article').should('exist');
+      check();
+      api('DELETE', `/api/admin/posts/${id}`);
+    });
+  });
+
+  it('the confirmation for deactivating an account has no violations', () => {
+    logInAsAdmin();
+    cy.visit('/admin');
+    cy.get('table').contains('button', 'Deactivate').click();
+    cy.get('table').contains('button', 'Confirm');
+    check();
+  });
+
+  it('the page refusing a member who is not an administrator has no violations', () => {
+    logIn();
+    cy.visit('/admin');
+    cy.contains('h1', 'Not allowed');
+    check();
+  });
+
+  it('a rejected submission, and the form to resubmit it, have no violations', () => {
+    const title = `Axe rejected ${Date.now()}`;
+    logIn();
+    cy.request('/api/categories?type=event').its('body.categories.0.id').then((categoryId) => {
+      const date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      api('POST', '/api/events', { title, categoryId, description: 'Awaiting review.', location: 'Toronto', date, startTime: '19:00', endTime: '21:00', organizerName: 'Member', organizerContact: 'host@example.com' })
+        .its('body.event.id')
+        .then((id) => {
+          cy.clearCookies();
+          logInAsAdmin();
+          api('POST', `/api/admin/events/${id}/reject`, { reason: 'Please add the full address of the venue.' });
+          cy.clearCookies();
+          logIn();
+          cy.visit('/submissions');
+          cy.contains('article', title).should('contain', 'Rejected');
+          check();
+          cy.visit(`/events/new?resubmit=${id}`);
+          cy.get('input').should('have.length.at.least', 3);
+          cy.contains('Please add the full address');
+          check();
+        });
+    });
+  });
+}
+
+describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
+  beforeEach(() => {
+    check = expectNoViolations;
+  });
+
+  pageChecks();
 
   // ACC-005
   it('keeps body text at 14px or larger', () => {
@@ -318,18 +426,16 @@ describe('Accessibility (axe, WCAG 2.1 A and AA)', () => {
 
 // ACC-001 the colour scheme follows the visitor's system setting, so dark mode needs the same contrast
 describe('Accessibility in dark mode', () => {
-  before(() => {
+  const colourScheme = (value: 'light' | 'dark') =>
     Cypress.automation('remote:debugger:protocol', {
       command: 'Emulation.setEmulatedMedia',
-      params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+      params: { features: [{ name: 'prefers-color-scheme', value }] },
     });
-  });
 
-  after(() => {
-    Cypress.automation('remote:debugger:protocol', {
-      command: 'Emulation.setEmulatedMedia',
-      params: { features: [{ name: 'prefers-color-scheme', value: 'light' }] },
-    });
+  before(() => colourScheme('dark'));
+  after(() => colourScheme('light'));
+  beforeEach(() => {
+    check = expectNoViolations;
   });
 
   it('is really using the dark scheme', () => {
@@ -339,47 +445,37 @@ describe('Accessibility in dark mode', () => {
     });
   });
 
-  publicPages.forEach(([name, path]) => {
-    it(`${name} page has no violations`, () => {
-      cy.visit(path);
-      cy.get('main h1').should('be.visible');
-      expectNoViolations();
+  pageChecks();
+});
+
+describe('Reflow at 320px (WCAG 1.4.10)', () => {
+  beforeEach(() => {
+    cy.viewport(320, 800);
+    check = expectNoSidewaysScroll;
+  });
+
+  pageChecks();
+});
+
+// ACC-003 (REQ-4.3.2) where focus goes, in a real browser. Buttons are activated with click(): the Enter that Cypress
+// simulates sends a click that does not bubble, which React never receives. Real buttons answer to Enter natively.
+describe('Keyboard focus', () => {
+  it('follows the report form open and closed', () => {
+    withNewPost((id, title) => {
+      cy.visit(`/forum/posts/${id}`);
+      cy.contains('No comments yet'); // the page has finished loading
+      cy.contains('button', 'Report this post').focus().click();
+      cy.focused().should('match', 'textarea');
+      cy.contains('button', 'Cancel').focus().click();
+      cy.focused().should('have.text', 'Report this post');
+
+      cy.clearCookies();
+      logInAsAdmin();
+      cy.visit(`/forum/posts/${id}`);
+      cy.contains('No comments yet');
+      cy.contains('button', `Delete ${title}`).focus().click();
+      cy.focused().should('contain', 'Delete permanently').click();
+      cy.focused().should('contain', `“${title}” was deleted.`);
     });
-  });
-
-  it('business directory filtered by a category has no violations', () => {
-    cy.visit('/businesses?category=Retail');
-    // Wait for the buttons and the results, so the pressed button's colours are what gets scanned
-    cy.get('.chip[aria-pressed="true"]').should('contain', 'Retail');
-    cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
-  });
-
-  it('second page of the business directory has no violations', () => {
-    cy.visit('/businesses?page=2');
-    cy.get('nav[aria-label="Business pages"] [aria-current="page"]').should('have.text', '2');
-    cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
-  });
-
-  it('second page of the events has no violations', () => {
-    cy.visit('/events?page=2');
-    cy.get('nav[aria-label="Event pages"] [aria-current="page"]').should('have.text', '2');
-    cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
-  });
-
-  it('events filtered by a category have no violations', () => {
-    cy.visit('/events?category=Cultural%20Events');
-    cy.get('.chip[aria-pressed="true"]').should('contain', 'Cultural Events');
-    cy.get('article').should('have.length.at.least', 1);
-    expectNoViolations();
-  });
-
-  it('a form showing its errors has no violations', () => {
-    cy.visit('/register');
-    cy.contains('button', 'Create account').click();
-    cy.get('.field__error').should('have.length.at.least', 1);
-    expectNoViolations();
   });
 });

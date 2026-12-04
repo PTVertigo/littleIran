@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { ErrorBanner } from '../components/error-banner';
@@ -35,6 +35,7 @@ export function AdminPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const statusRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     apiRequest<Pending>('/api/admin/submissions')
@@ -45,6 +46,8 @@ export function AdminPage() {
   function decided(kind: Kind, item: Submission, outcome: 'approved' | 'rejected') {
     setPending((current) => current && { ...current, [kind]: current[kind].filter((s) => s.id !== item.id) });
     setMessage(`“${item.title}” was ${outcome}.`);
+    // The card and its buttons are gone
+    statusRef.current?.focus();
   }
 
   const total = pending ? pending.businesses.length + pending.events.length : 0;
@@ -53,7 +56,7 @@ export function AdminPage() {
     <section>
       <h1>Administration</h1>
       {/* A status message, so a screen reader announces each decision */}
-      <p role="status" className={message ? 'success-banner' : undefined}>
+      <p role="status" ref={statusRef} tabIndex={-1} className={message ? 'success-banner' : undefined}>
         {message}
       </p>
       <p>
@@ -103,6 +106,7 @@ function SubmissionList(props: {
 
 function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submission; onDecided: (kind: Kind, item: Submission, outcome: 'approved' | 'rejected') => void }) {
   const [rejecting, setRejecting] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [reason, setReason] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [error, setError] = useState('');
@@ -157,6 +161,7 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
             label={`Reason for rejecting “${item.title}”`}
             value={reason}
             rows={3}
+            autoFocus
             maxLength={REASON_MAX}
             hint="The member sees this, so they can improve the submission."
             error={fieldError}
@@ -166,7 +171,13 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
             <button type="submit" className="button" disabled={busy}>
               Reject<span className="visually-hidden"> {item.title}</span>
             </button>{' '}
-            <button type="button" className="link-button" onClick={() => setRejecting(false)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setRejecting(false);
+                setCancelled(true);
+              }}>
               Cancel
             </button>
           </p>
@@ -176,7 +187,7 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
           <button type="button" className="button" disabled={busy} onClick={() => decide('approve')}>
             Approve<span className="visually-hidden"> {item.title}</span>
           </button>{' '}
-          <button type="button" className="link-button" onClick={() => setRejecting(true)}>
+          <button type="button" className="link-button" autoFocus={cancelled} onClick={() => setRejecting(true)}>
             Reject<span className="visually-hidden"> {item.title}</span>…
           </button>
         </p>

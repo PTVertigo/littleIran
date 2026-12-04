@@ -5,6 +5,7 @@ import { DeletePost } from '../components/delete-post';
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { ApiError, apiRequest } from '../lib/api';
+import { focusOnMount } from '../lib/focus';
 import { formatDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { Comments, FlagPost } from './forum-comments';
@@ -74,7 +75,9 @@ function ForumPostView({ id }: { id: string }) {
           <Link to={`/forum/categories/${post.categoryId}`}>Back to {post.category}</Link>
         </p>
         <h1>Post deleted</h1>
-        <p role="status">“{post.title}” was deleted.</p>
+        <p role="status" ref={focusOnMount} tabIndex={-1}>
+          “{post.title}” was deleted.
+        </p>
       </section>
     );
   }

@@ -6,6 +6,7 @@ import { ErrorBanner } from './error-banner';
 // REQ-3.8.11 permanently delete a forum post. It cannot be undone, so it always asks first.
 export function DeletePost({ post, onDeleted }: { post: { id: string; title: string }; onDeleted: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -32,14 +33,20 @@ export function DeletePost({ post, onDeleted }: { post: { id: string; title: str
             <button type="button" className="button" autoFocus disabled={busy} onClick={remove}>
               Delete permanently<span className="visually-hidden"> {post.title}</span>
             </button>{' '}
-            <button type="button" className="link-button" onClick={() => setConfirming(false)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setConfirming(false);
+                setCancelled(true);
+              }}>
               Cancel
             </button>
           </p>
         </>
       ) : (
         <p>
-          <button type="button" className="link-button" onClick={() => setConfirming(true)}>
+          <button type="button" className="link-button" autoFocus={cancelled} onClick={() => setConfirming(true)}>
             Delete<span className="visually-hidden"> {post.title}</span>…
           </button>
         </p>
