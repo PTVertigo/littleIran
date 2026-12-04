@@ -14,7 +14,7 @@ import { passwordResetRouter } from './routes/password-reset';
 import { usersRouter } from './routes/users';
 
 // REQ-4.2 never leak stack traces or database details to the client
-const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
+export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) {
     next(err);
     return;
