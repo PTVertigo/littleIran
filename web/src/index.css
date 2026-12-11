@@ -269,6 +269,17 @@ main:focus {
   cursor: progress;
 }
 
+/* The quieter button next to a main one. Text stays in the main text colour, which keeps its contrast on tinted panels */
+.button--outline {
+  border: 2px solid var(--primary);
+  background: transparent;
+  color: var(--text);
+}
+
+.button--outline:hover:not(:disabled) {
+  background: var(--surface-selected);
+}
+
 /* Buttons next to each other: a row that wraps, with a gap */
 p:has(> .button),
 .page-actions {
@@ -669,9 +680,149 @@ form:not(.form) > .field {
   }
 }
 
-/* Pages */
-.hero {
-  padding: var(--space-5) 0 var(--space-4);
+/* Home page */
+.home-hero,
+.home-cta {
+  border: 1px solid var(--surface-selected);
+  border-radius: calc(var(--radius) * 2);
+  /* A solid tint of the brand colour, so text contrast stays checkable and holds in both themes */
+  background: color-mix(in srgb, var(--primary) 10%, var(--background));
+}
+
+.home-hero {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-5);
+}
+
+.home-hero h1 {
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
+}
+
+.home-hero .lead {
+  max-width: 36ch;
+  margin-bottom: var(--space-4);
+}
+
+.home-hero__logo {
+  width: clamp(120px, 18vw, 200px);
+  height: auto;
+  border-radius: 22%;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 48rem) {
+  .home-hero {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .home-hero__logo {
+    order: -1;
+    width: 88px;
+  }
+}
+
+.home-section {
+  margin-top: var(--space-6);
+}
+
+.feature__icon {
+  display: block;
+  margin-bottom: var(--space-3);
+  color: var(--primary);
+}
+
+/* Category links: pills, like the filter buttons on the list pages */
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tag:hover {
+  border-color: var(--primary);
+  background: var(--surface-selected);
+}
+
+/* Numbered steps */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  position: relative;
+  padding-top: calc(32px + var(--space-3));
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.step h3 {
+  margin-top: 0;
+}
+
+.home-cta {
+  margin-top: var(--space-6);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.home-cta p:not(.home-cta__actions) {
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.home-cta__actions {
+  justify-content: center;
+  margin-top: var(--space-4);
+  margin-bottom: 0;
 }
 
 .lead {
