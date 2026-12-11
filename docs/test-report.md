@@ -34,8 +34,8 @@ Every test title starts with its plan ID, so one case can be run alone, for exam
 | FE-003 | Search businesses for "Restaurant" | 3.7.1 | Cypress | Pass |
 | FE-004 | Filter events by "Cultural Events", with pagination | 3.7.5, 3.7.8 | Cypress | Pass |
 | FE-005 | Create a forum post, confirmation shown | 3.5 | Cypress | Pass |
-| SEC-001 | SQL injection scan of the search parameters | 4.1.1 | OWASP ZAP, 2026-12-03 | Pass: none found |
-| SEC-002 | XSS scan of input fields and forum posts | 4.1.3 | OWASP ZAP, 2026-12-03 | Pass: none found |
+| SEC-001 | SQL injection scan of the search parameters | 4.1.1 | OWASP ZAP, 2026-12-03 and 2026-12-11 | Pass: none found |
+| SEC-002 | XSS scan of input fields and forum posts | 4.1.3 | OWASP ZAP, 2026-12-03 and 2026-12-11 | Pass: none found |
 | SEC-003 | Plain http redirects to https, HSTS is set | 4.1.5 | Jest (production headers), Cypress against the deployed site | Pass |
 | SEC-004 | Session cookie is HttpOnly and SameSite, Secure over https | 4.1.4 | Jest (production settings), Cypress; Cypress against the deployed site for the cookies it sets before login | Pass |
 | SEC-005 | 5 failed logins in 15 minutes lock the account for 30 minutes | 3.1.9, 4.1.6 | Jest, Cypress | Pass |
@@ -47,7 +47,7 @@ Every test title starts with its plan ID, so one case can be run alone, for exam
 
 Notes on the table:
 
-* **SEC-001 and SEC-002** are the two OWASP ZAP scans of 2026-12-03 (API scan and full scan, both with 0 failures). They are written up in [security-testing.md](security-testing.md) with the reports. They were not re-run on 2026-12-11. API-004 and UT-004 test the same two vulnerabilities in the automated suites, and those ran today.
+* **SEC-001 and SEC-002** are the OWASP ZAP scans (API scan and full scan, run on 2026-12-03 and again on 2026-12-11, each with 0 failures). They are written up in [security-testing.md](security-testing.md) with the reports. API-004 and UT-004 test the same two vulnerabilities in the automated suites, and those ran today. The DOM based XSS rule could only run in the 2026-12-03 full scan (see below).
 * **ACC-001 to ACC-005** each run on five pages: home, log in, sign up, business directory and events. Beyond that, `accessibility.cy.ts` (132 tests) scans every page with axe-core (WCAG 2.1 A and AA) in light colours, dark colours and at 320px wide. The Lighthouse and WAVE audits named in the plan were not run; axe-core was used for the automated scans.
 * **SEC-003 and SEC-004 on the deployed site:** `https.cy.ts` (5 tests: redirect to https, redirect of deep links, HSTS, Secure flag on the cookies the site sets before login, no plain-http resources) was run against https://littleiran.onrender.com on 2026-12-11 and passed. It only makes GET requests. The rest of the Cypress suite was not pointed at the deployed site, because it signs in and creates accounts.
 
@@ -66,7 +66,7 @@ Files below 100% of lines on the server: `routes/businesses.ts` (91.9%) and `rou
 
 ## What the tests do not show
 
-* The OWASP ZAP scans (SEC-001, SEC-002) ran on 2026-12-03. The web app has changed since (home page redesign, light/dark toggle, flagged-posts panel on the administration page), and so has some server code (a count added to the existing `/api/admin/submissions` answer on 2026-12-11, and a small refactor of the search routes in the same week as the scans). A re-scan before grading would confirm the results still hold.
+* The OWASP ZAP scans were repeated on 2026-12-11 against the current code. In that full scan the browser crawl and the DOM based XSS rule could not run (the container ran out of memory and has no usable browser), so DOM based XSS was last tested on 2026-12-03. Details are in [security-testing.md](security-testing.md).
 * The load test (REQ-4.5.5) ran on an 8-core development machine, not on the deployed host. See [load-testing.md](load-testing.md).
 * The deployed site's first request after it has been idle took 22.7 seconds on 2026-12-11. The hosting tier in use sleeps when idle, and that first request is far over the 2-second response requirement (4.5.2). Requests after it are fast.
 * Run the suites one at a time. With server and web suites running together under coverage, two web tests timed out because the machine was overloaded. The same tests passed when the web suite ran alone.
