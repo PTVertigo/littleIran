@@ -33,3 +33,16 @@ export function parseCategoryFilter(raw: unknown): { category: string | null } |
   if (name.includes('\0')) return { error: 'That category contains characters that are not allowed.' };
   return { category: name || null };
 }
+
+// The conditions that narrow a list to a search and a category (REQ-3.7). Every word has to be in one of the
+// columns, and the category (c.name) has to match without regard to case. The columns are constants written in the
+// routes; what was typed only ever goes into params, and the SQL holds nothing but parameter numbers (REQ-4.1.1).
+export function filterConditions(terms: string[], category: string | null, columns: string[]) {
+  const params = terms.map((term) => `%${escapeLike(term)}%`);
+  const conditions = params.map((_, i) => `AND (${columns.map((column) => `${column} ILIKE $${i + 1}`).join(' OR ')})`);
+  if (category) {
+    params.push(category);
+    conditions.push(`AND lower(c.name) = lower($${params.length})`);
+  }
+  return { params, sql: conditions.join(' ') };
+}

@@ -75,4 +75,33 @@ describe('Forum post page', () => {
     await userEvent.click(await screen.findByRole('link', { name: post.title }));
     expect(await screen.findByRole('heading', { level: 1, name: post.title })).toBeInTheDocument();
   });
+
+  // REQ-3.8.11
+  const signedIn = (role: 'user' | 'admin') => ({
+    status: 200,
+    body: { user: { id: '2', email: 'a@x.com', firstName: 'Ada', lastName: 'Admin', role, status: 'active', createdAt: '2026-10-01T12:00:00.000Z' } },
+  });
+
+  it('offers no delete button to a member', async () => {
+    mockFetch(signedIn('user'), found(), noComments);
+    renderApp('/forum/posts/8');
+
+    await screen.findByRole('article');
+    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+  });
+
+  it('lets an administrator delete the post after confirming', async () => {
+    const fetchMock = mockFetch(signedIn('admin'), found(), noComments, { status: 204 });
+    renderApp('/forum/posts/8');
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete Best tea shops/ }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete permanently Best tea shops/ }));
+
+    expect(await screen.findByRole('heading', { name: 'Post deleted' })).toBeInTheDocument();
+    const [path, init] = fetchMock.mock.calls[3];
+    expect(path).toBe('/api/admin/posts/8');
+    expect(init.method).toBe('DELETE');
+    expect(screen.getByRole('link', { name: 'Back to General Discussion' })).toBeInTheDocument();
+  });
 });

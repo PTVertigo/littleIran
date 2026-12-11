@@ -3,7 +3,7 @@ import { validateBusiness } from '../business-validation';
 import { pool } from '../db';
 import { requireAuth } from '../middleware/auth';
 import { PAGE_SIZE, pageDetails, parsePage } from '../pagination';
-import { escapeLike, parseCategoryFilter, parseSearch } from '../search';
+import { filterConditions, parseCategoryFilter, parseSearch } from '../search';
 import { isRecordId } from '../validation';
 
 export const businessesRouter = Router();
@@ -30,15 +30,10 @@ businessesRouter.get('/', async (req, res) => {
     return;
   }
 
-  // One condition per word, built only from parameter numbers. The words themselves are parameters.
-  const params: string[] = search.terms.map((term) => `%${escapeLike(term)}%`);
-  const conditions = params.map((_, i) => `AND (b.name ILIKE $${i + 1} OR c.name ILIKE $${i + 1})`);
-  if (filter.category) {
-    params.push(filter.category);
-    conditions.push(`AND lower(c.name) = lower($${params.length})`);
-  }
+  const matching = filterConditions(search.terms, filter.category, ['b.name', 'c.name']);
+  const { params } = matching;
 
-  const where = `WHERE b.status = 'approved' ${conditions.join(' ')}`;
+  const where = `WHERE b.status = 'approved' ${matching.sql}`;
   const from = 'FROM businesses b JOIN categories c ON c.id = b.category_id';
   const count = await pool.query<{ total: number }>(`SELECT count(*)::int AS total ${from} ${where}`, params);
 

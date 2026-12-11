@@ -1,4 +1,4 @@
-// REQ-3.8.1 to 3.8.5 / API-005 Needs the API and web app running (npm run dev) and the accounts from
+// REQ-3.8.1 to 3.8.8 / API-005 Needs the API and web app running (npm run dev) and the accounts from
 // `cd server && npm run seed` (admin@test.com / Admin123@, test@test.com / Test123@). Each test submits its own
 // listing as a throwaway member and decides only that one, so other pending items are left alone.
 
@@ -72,6 +72,7 @@ describe('Administrator approval', () => {
     cy.contains('h1', 'Not allowed');
 
     cy.request({ url: '/api/admin/submissions', failOnStatusCode: false }).its('status').should('eq', 403);
+    cy.request({ url: '/api/admin/users', failOnStatusCode: false }).its('status').should('eq', 403);
     csrfHeaders().then((headers) => {
       cy.request({ method: 'POST', url: '/api/admin/businesses/1/approve', headers, failOnStatusCode: false }).its('status').should('eq', 403);
     });
@@ -111,5 +112,75 @@ describe('Administrator approval', () => {
       cy.request({ url: `/api/events/${ids.event}`, failOnStatusCode: false }).its('status').should('eq', 404);
       cy.contains('article', ids.businessName).should('exist');
     });
+  });
+
+  // REQ-4.4.1
+  it('fits the user list on a phone screen', () => {
+    logIn('admin@test.com', 'Admin123@');
+    cy.viewport(375, 800);
+    cy.visit('/admin');
+
+    cy.get('table').should('be.visible');
+    cy.document().its('documentElement').should((root) => {
+      expect(root.scrollWidth).to.be.at.most(root.clientWidth);
+    });
+  });
+
+  // REQ-3.8.6
+  it('lists the users with email, name, role and status', () => {
+    logIn('admin@test.com', 'Admin123@');
+    cy.get('nav a[href="/admin"]').click();
+
+    cy.contains('h2', /^Users \(\d+\)$/);
+    cy.get('table').within(() => {
+      cy.contains('th', 'Email');
+      cy.contains('th', 'Role');
+      cy.contains('th', 'Status');
+      cy.contains('tr', 'admin@test.com').should('contain', 'Administrator').and('contain', 'Active');
+    });
+    cy.get('table').should('not.contain', 'Admin123@');
+  });
+
+  // REQ-3.8.7 / 3.8.8
+  it('deactivates a member, who then cannot log in, and reactivates them', () => {
+    const email = `cypress-deactivate-${Date.now()}@example.com`;
+    cy.request({ url: '/api/auth/me', failOnStatusCode: false });
+    csrfHeaders().then((headers) => {
+      cy.request({ method: 'POST', url: '/api/users', headers, body: { email, password: 'OldPass1!', firstName: 'Rule', lastName: 'Breaker' } });
+    });
+
+    logIn('admin@test.com', 'Admin123@');
+    // The newest account is on the last page of the list
+    cy.request('/api/admin/users').its('body.totalPages').then((totalPages) => {
+      cy.visit('/admin');
+      cy.get('table').should('be.visible');
+      if (Number(totalPages) > 1) cy.get(`button[aria-label="Page ${totalPages}"]`).click();
+    });
+
+    cy.contains('tr', email).contains('button', 'Deactivate').click();
+    cy.contains('tr', email).contains('button', 'Confirm').click();
+
+    cy.get('[role="status"]').should('contain', 'Rule Breaker’s account was deactivated.');
+    cy.contains('tr', email).should('contain', 'Deactivated');
+
+    cy.clearCookies();
+    cy.visit('/login');
+    cy.get('input[type="email"]').type(email);
+    cy.get('input[type="password"]').type('OldPass1!{enter}');
+    cy.contains('[role="alert"]', 'This account has been deactivated.');
+    cy.location('pathname').should('eq', '/login');
+
+    logIn('admin@test.com', 'Admin123@');
+    cy.request('/api/admin/users').its('body.totalPages').then((totalPages) => {
+      cy.visit('/admin');
+      cy.get('table').should('be.visible');
+      if (Number(totalPages) > 1) cy.get(`button[aria-label="Page ${totalPages}"]`).click();
+    });
+    cy.contains('tr', email).contains('button', 'Reactivate').click();
+    cy.get('[role="status"]').should('contain', 'Rule Breaker’s account was reactivated.');
+    cy.contains('tr', email).should('contain', 'Active').and('contain', 'Deactivate');
+
+    cy.clearCookies();
+    logIn(email, 'OldPass1!');
   });
 });

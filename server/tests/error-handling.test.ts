@@ -55,6 +55,23 @@ describe('Error handling', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  // Found by the ZAP scan: a null character in a text field reached the database and came back as a 500
+  it.each([
+    ['/api/users', { email: 'nul\0@test.com', password: 'Test123@', firstName: 'Ada', lastName: 'Admin' }],
+    ['/api/users', { email: 'nul@test.com', password: 'Test123@', firstName: 'A\0da', lastName: 'Admin' }],
+    ['/api/auth/login', { email: 'nul\0@test.com', password: 'Test123@' }],
+    ['/api/auth/forgot-password', { email: 'nul\0@test.com' }],
+  ])('treats a null character sent to %s as bad input: %j', async (address, body) => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await browser(app).post(address).send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'That text contains characters that are not allowed.' });
+    expect(error).not.toHaveBeenCalled();
+    expect((await pool.query("SELECT count(*)::int AS n FROM users WHERE email LIKE 'nul%'")).rows[0].n).toBe(0);
+  });
+
   describe('when the server itself fails', () => {
     // What a unique-violation error from pg looks like: the message is safe, `detail` holds the values
     const databaseError = () =>

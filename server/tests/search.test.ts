@@ -1,4 +1,4 @@
-import { CATEGORY_MAX_LENGTH, escapeLike, parseCategoryFilter, parseSearch, SEARCH_MAX_LENGTH } from '../src/search';
+import { CATEGORY_MAX_LENGTH, escapeLike, filterConditions, parseCategoryFilter, parseSearch, SEARCH_MAX_LENGTH } from '../src/search';
 
 // REQ-3.7.1 / REQ-4.1.1
 describe('parseSearch', () => {
@@ -75,5 +75,43 @@ describe('parseCategoryFilter', () => {
 
   it('refuses a null character, which the database cannot store', () => {
     expect(parseCategoryFilter('Re\0tail')).toEqual({ error: 'That category contains characters that are not allowed.' });
+  });
+});
+
+// REQ-3.7.1 to 3.7.6 the filtering logic of the three lists
+describe('filterConditions', () => {
+  const columns = ['b.name', 'c.name'];
+
+  it('adds nothing without a search or a category', () => {
+    expect(filterConditions([], null, columns)).toEqual({ params: [], sql: '' });
+  });
+
+  it('requires every word, each in any of the columns', () => {
+    expect(filterConditions(['persian', 'tea'], null, columns)).toEqual({
+      params: ['%persian%', '%tea%'],
+      sql: 'AND (b.name ILIKE $1 OR c.name ILIKE $1) AND (b.name ILIKE $2 OR c.name ILIKE $2)',
+    });
+  });
+
+  it('matches a category without regard to case', () => {
+    expect(filterConditions([], 'Retail', columns)).toEqual({ params: ['Retail'], sql: 'AND lower(c.name) = lower($1)' });
+  });
+
+  it('combines a search and a category, numbering the category after the words', () => {
+    expect(filterConditions(['tea'], 'Retail', ['p.title', 'p.content'])).toEqual({
+      params: ['%tea%', 'Retail'],
+      sql: 'AND (p.title ILIKE $1 OR p.content ILIKE $1) AND lower(c.name) = lower($2)',
+    });
+  });
+
+  // REQ-4.1.1
+  it('never puts what was typed into the SQL, and takes wildcards literally', () => {
+    const typed = "'; DROP TABLE users;--";
+
+    const { params, sql } = filterConditions([typed, '50%_'], typed, columns);
+
+    expect(sql).not.toContain('DROP');
+    expect(sql).not.toContain('50');
+    expect(params).toEqual([`%${typed}%`, '%50\\%\\_%', typed]);
   });
 });

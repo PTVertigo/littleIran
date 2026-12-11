@@ -3,7 +3,7 @@ import { pool } from '../db';
 import { validateComment, validateFlag, validateForumPost } from '../forum-validation';
 import { requireAuth } from '../middleware/auth';
 import { FORUM_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
-import { escapeLike, parseCategoryFilter, parseSearch } from '../search';
+import { filterConditions, parseCategoryFilter, parseSearch } from '../search';
 import { isRecordId } from '../validation';
 
 export const forumRouter = Router();
@@ -51,15 +51,10 @@ forumRouter.get('/posts', async (req, res) => {
     return;
   }
 
-  // One condition per word, built only from parameter numbers. The words themselves are parameters.
-  const params: string[] = search.terms.map((term) => `%${escapeLike(term)}%`);
-  const conditions = params.map((_, i) => `AND (p.title ILIKE $${i + 1} OR p.content ILIKE $${i + 1})`);
-  if (filter.category) {
-    params.push(filter.category);
-    conditions.push(`AND lower(c.name) = lower($${params.length})`);
-  }
+  const matching = filterConditions(search.terms, filter.category, ['p.title', 'p.content']);
+  const { params } = matching;
 
-  const where = `WHERE p.status IN ('approved', 'flagged') ${conditions.join(' ')}`;
+  const where = `WHERE p.status IN ('approved', 'flagged') ${matching.sql}`;
   const from = 'FROM forum_posts p JOIN categories c ON c.id = p.category_id LEFT JOIN users u ON u.id = p.user_id';
   const count = await pool.query<{ total: number }>(`SELECT count(*)::int AS total ${from} ${where}`, params);
 

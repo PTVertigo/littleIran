@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
+import { DeletePost } from '../components/delete-post';
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { ApiError, apiRequest } from '../lib/api';
+import { focusOnMount } from '../lib/focus';
 import { formatDateTime } from '../lib/format';
+import { useSession } from '../lib/session';
 import { Comments, FlagPost } from './forum-comments';
 
 type Post = {
@@ -31,6 +34,9 @@ function ForumPostView({ id }: { id: string }) {
   const [post, setPost] = useState<Post | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState('');
+  const [deleted, setDeleted] = useState(false);
+  const { state } = useSession();
+  const isAdmin = state.status === 'signedIn' && state.user.role === 'admin';
 
   useEffect(() => {
     let current = true;
@@ -58,6 +64,20 @@ function ForumPostView({ id }: { id: string }) {
         {back}
         <h1>Post not found</h1>
         <p>This post does not exist, or it has been removed.</p>
+      </section>
+    );
+  }
+
+  if (deleted && post) {
+    return (
+      <section>
+        <p>
+          <Link to={`/forum/categories/${post.categoryId}`}>Back to {post.category}</Link>
+        </p>
+        <h1>Post deleted</h1>
+        <p role="status" ref={focusOnMount} tabIndex={-1}>
+          “{post.title}” was deleted.
+        </p>
       </section>
     );
   }
@@ -91,6 +111,8 @@ function ForumPostView({ id }: { id: string }) {
         </p>
         <p className="post-body">{post.content}</p>
       </article>
+      {/* REQ-3.8.11 administrators only; the server checks too */}
+      {isAdmin && <DeletePost post={post} onDeleted={() => setDeleted(true)} />}
       <FlagPost postId={post.id} />
       <Comments postId={post.id} />
     </section>

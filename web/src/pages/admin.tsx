@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { TextAreaField } from '../components/text-area-field';
 import { ApiError, apiRequest } from '../lib/api';
 import { formatDateTime } from '../lib/format';
+import { AdminUsers } from './admin-users';
 
 const REASON_MAX = 500;
 
@@ -27,11 +29,13 @@ type Kind = 'businesses' | 'events';
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
 // Administrator dashboard. REQ-3.8.1 everything waiting for a decision; REQ-3.8.2 to 3.8.5 approve it, or reject
-// it with the reason the submitter will be shown.
+// it with the reason the submitter will be shown. REQ-3.8.6 to 3.8.8 the users, deactivating and reactivating them.
+// REQ-3.8.9 flagged forum posts have a page of their own.
 export function AdminPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const statusRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     apiRequest<Pending>('/api/admin/submissions')
@@ -42,6 +46,8 @@ export function AdminPage() {
   function decided(kind: Kind, item: Submission, outcome: 'approved' | 'rejected') {
     setPending((current) => current && { ...current, [kind]: current[kind].filter((s) => s.id !== item.id) });
     setMessage(`“${item.title}” was ${outcome}.`);
+    // The card and its buttons are gone
+    statusRef.current?.focus();
   }
 
   const total = pending ? pending.businesses.length + pending.events.length : 0;
@@ -50,8 +56,11 @@ export function AdminPage() {
     <section>
       <h1>Administration</h1>
       {/* A status message, so a screen reader announces each decision */}
-      <p role="status" className={message ? 'success-banner' : undefined}>
+      <p role="status" ref={statusRef} tabIndex={-1} className={message ? 'success-banner' : undefined}>
         {message}
+      </p>
+      <p>
+        <Link to="/admin/flagged-posts">Flagged forum posts</Link>
       </p>
       <h2>Pending submissions{pending ? ` (${total})` : ''}</h2>
       {error ? (
@@ -67,6 +76,7 @@ export function AdminPage() {
           <SubmissionList heading="Events" kind="events" items={pending.events} onDecided={decided} />
         </>
       )}
+      <AdminUsers onMessage={setMessage} />
     </section>
   );
 }
@@ -96,6 +106,7 @@ function SubmissionList(props: {
 
 function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submission; onDecided: (kind: Kind, item: Submission, outcome: 'approved' | 'rejected') => void }) {
   const [rejecting, setRejecting] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [reason, setReason] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [error, setError] = useState('');
@@ -150,6 +161,7 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
             label={`Reason for rejecting “${item.title}”`}
             value={reason}
             rows={3}
+            autoFocus
             maxLength={REASON_MAX}
             hint="The member sees this, so they can improve the submission."
             error={fieldError}
@@ -159,7 +171,13 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
             <button type="submit" className="button" disabled={busy}>
               Reject<span className="visually-hidden"> {item.title}</span>
             </button>{' '}
-            <button type="button" className="link-button" onClick={() => setRejecting(false)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setRejecting(false);
+                setCancelled(true);
+              }}>
               Cancel
             </button>
           </p>
@@ -169,7 +187,7 @@ function SubmissionCard({ kind, item, onDecided }: { kind: Kind; item: Submissio
           <button type="button" className="button" disabled={busy} onClick={() => decide('approve')}>
             Approve<span className="visually-hidden"> {item.title}</span>
           </button>{' '}
-          <button type="button" className="link-button" onClick={() => setRejecting(true)}>
+          <button type="button" className="link-button" autoFocus={cancelled} onClick={() => setRejecting(true)}>
             Reject<span className="visually-hidden"> {item.title}</span>…
           </button>
         </p>
