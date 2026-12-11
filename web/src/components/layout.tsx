@@ -6,6 +6,7 @@ import { useRouteChrome } from '../lib/route-chrome';
 import { useSession } from '../lib/session';
 import { ErrorBanner } from './error-banner';
 import { Spinner } from './spinner';
+import { ThemeToggle } from './theme-toggle';
 
 const YEAR = new Date().getFullYear();
 
@@ -84,6 +85,9 @@ export function Layout() {
                   </li>
                 </>
               )}
+              <li>
+                <ThemeToggle />
+              </li>
             </ul>
           </nav>
         </div>
