@@ -11,7 +11,7 @@ const user = (role: 'user' | 'admin') => ({
 const who = { submitterId: '5', submitterName: 'Sara Ahmadi', submitterEmail: 'sara@example.com', submittedAt: '2026-11-01T15:00:00.000Z' };
 const business = { ...who, id: '1', title: 'Saffron House', category: 'Restaurant', description: 'Tea and sweets', location: 'Toronto' };
 const event = { ...who, id: '2', title: 'Nowruz Gala', category: 'Festival', description: 'Celebrate', location: 'Hamilton', startsAt: '2027-03-20T16:00:00.000Z', submitterName: null };
-const pending = (businesses: object[] = [business], events: object[] = [event]) => ({ status: 200, body: { businesses, events } });
+const pending = (businesses: object[] = [business], events: object[] = [event], flaggedPosts = 0) => ({ status: 200, body: { businesses, events, flaggedPosts } });
 const ada = { id: '1', email: 'a@x.com', firstName: 'Ada', lastName: 'Admin', role: 'admin', status: 'active', createdAt: '2026-10-01T12:00:00.000Z' };
 const sara = { id: '5', email: 'sara@example.com', firstName: 'Sara', lastName: 'Ahmadi', role: 'user', status: 'inactive', createdAt: '2026-10-05T12:00:00.000Z' };
 const userPage = (users: object[] = [ada, sara], paging: { page?: number; total?: number; totalPages?: number } = {}) => ({
@@ -43,6 +43,32 @@ describe('Admin page', () => {
     renderApp('/admin');
 
     expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin');
+  });
+
+  // REQ-3.8.9 reported posts are announced on the dashboard, with the way to the page that deals with them
+  it('tells the administrator how many posts members have reported, and links to them', async () => {
+    mockFetch(user('admin'), userPage(), pending([], [], 2));
+    renderApp('/admin');
+
+    expect(await screen.findByRole('heading', { name: 'Flagged forum posts (2)' })).toBeInTheDocument();
+    expect(screen.getByText(/2 posts have been reported by members/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review flagged posts' })).toHaveAttribute('href', '/admin/flagged-posts');
+  });
+
+  it('says so when no post is waiting for review', async () => {
+    mockFetch(user('admin'), userPage(), pending([], [], 0));
+    renderApp('/admin');
+
+    expect(await screen.findByRole('heading', { name: 'Flagged forum posts (0)' })).toBeInTheDocument();
+    expect(screen.getByText('No posts are waiting for review.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review flagged posts' })).toBeInTheDocument();
+  });
+
+  it('uses the singular for one reported post', async () => {
+    mockFetch(user('admin'), userPage(), pending([], [], 1));
+    renderApp('/admin');
+
+    expect(await screen.findByText(/1 post has been reported by members/)).toBeInTheDocument();
   });
 
   it('lists the pending businesses and events with who submitted them', async () => {

@@ -10,7 +10,9 @@ adminRouter.use(requireAdmin);
 
 export const REASON_MAX = 500;
 
-// REQ-3.8.1 everything waiting for a decision, oldest first so nothing is left behind
+// REQ-3.8.1 everything waiting for a decision, oldest first so nothing is left behind. It also says how many forum
+// posts members have reported (REQ-3.8.9), so the dashboard can point the administrator at them; the posts
+// themselves come from /flagged-posts.
 adminRouter.get('/submissions', async (_req, res) => {
   const businesses = await pool.query(
     `SELECT b.id, b.name AS title, c.name AS category, b.description, b.city AS location, b.created_at AS "submittedAt",
@@ -24,7 +26,8 @@ adminRouter.get('/submissions', async (_req, res) => {
      FROM events e JOIN categories c ON c.id = e.category_id LEFT JOIN users u ON u.id = e.user_id
      WHERE e.status = 'pending' ORDER BY e.created_at, e.id`,
   );
-  res.json({ businesses: businesses.rows, events: events.rows });
+  const flagged = await pool.query("SELECT count(*)::int AS total FROM forum_posts WHERE status = 'flagged'");
+  res.json({ businesses: businesses.rows, events: events.rows, flaggedPosts: flagged.rows[0].total });
 });
 
 // REQ-3.8.6 every registered user with email, name, role and account status, oldest account first, 20 to a page.

@@ -636,7 +636,20 @@ describe('Administrator endpoints', () => {
 
       const res = await get('/api/admin/submissions', admin.token);
 
-      expect(res.body).toEqual({ businesses: [], events: [] });
+      expect(res.body).toEqual({ businesses: [], events: [], flaggedPosts: 0 });
+    });
+
+    // REQ-3.8.9 the dashboard says how many reported posts are waiting
+    it('counts the forum posts waiting for review, and only those', async () => {
+      await pool.query('DELETE FROM forum_posts');
+      const category = await categoryOf('forum');
+      for (const status of ['flagged', 'flagged', 'hidden', 'approved']) {
+        await pool.query("INSERT INTO forum_posts (user_id, category_id, title, content, status) VALUES ($1, $2, 'Post', 'Some words.', $3)", [member.id, category, status]);
+      }
+
+      const res = await get('/api/admin/submissions', admin.token);
+
+      expect(res.body.flaggedPosts).toBe(2);
     });
   });
 
