@@ -11,4 +11,7 @@ export default {
   // Form tests type a lot of text one key at a time, which is slow when many suites run at once
   testTimeout: 15_000,
   moduleNameMapper: { '\\.css$': 'identity-obj-proxy' },
+  // npm run test:coverage. main.tsx only mounts the app in a browser; the tests render it with their own router
+  collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/main.tsx', '!src/**/*.test.{ts,tsx}', '!src/test/**', '!src/**/*.d.ts'],
+  coverageReporters: ['text-summary', 'text', 'json-summary', 'html'],
 };

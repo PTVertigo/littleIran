@@ -144,8 +144,31 @@ describe('API tests', () => {
   });
 
   // F4.2, NF 4.1.4 · POST /api/admin/approve as a non-admin user · expected: 403 Forbidden.
-  // The admin endpoints are built in Milestone 3 (Week 9), so this case cannot run yet.
-  it.todo('API-005 admin approval authorization: POST /api/admin/approve as a non-admin answers 403 (built in Milestone 3, Week 9)');
+  // The document's address does not exist as such; the real approval endpoint is /api/admin/businesses/:id/approve,
+  // so both are tried, and the pending listing must stay pending.
+  it('API-005 admin approval authorization: a non-admin gets 403 and nothing is approved', async () => {
+    await register('member@test.com', 'Test123@');
+    const member = sessionToken(await login('member@test.com', 'Test123@'))!;
+    const { rows: category } = await pool.query("SELECT id FROM categories WHERE type = 'business' AND name = 'Restaurant'");
+    const created = await browser(app, member).post('/api/businesses').send({
+      name: 'Darband Restaurant',
+      categoryId: category[0].id,
+      description: 'Mountain-style Persian dining.',
+      street: '45 Example Road',
+      city: 'Mississauga',
+      postalCode: 'L5B 1B2',
+      phone: '905-555-0102',
+      email: 'info@darband.example.com',
+      hours: [{ day: 1, opens: '12:00', closes: '23:00' }],
+    });
+    expect(created.status).toBe(201);
+
+    expect((await browser(app, member).post('/api/admin/approve').send({})).status).toBe(403);
+    expect((await browser(app, member).post(`/api/admin/businesses/${created.body.business.id}/approve`).send({})).status).toBe(403);
+
+    const { rows } = await pool.query('SELECT status FROM businesses');
+    expect(rows).toEqual([{ status: 'pending' }]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------
