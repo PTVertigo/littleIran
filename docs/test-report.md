@@ -1,13 +1,13 @@
 # Test report and coverage (Milestone 4)
 
-Run on 2026-12-11, on the development machine (macOS, Node 26.15, Postgres 16 in Docker, Cypress 16.2.1). The Jest suites use the throwaway `littleiran_test` database. Cypress ran against the local development servers and database. SEC-003 was also run against the deployed site.
+Run on 2026-12-11 (Jest figures from the final run, after the account deletion, administrator editing and system message features were added), on the development machine (macOS, Node 26.15, Postgres 16 in Docker, Cypress 16.2.1). The Jest suites use the throwaway `littleiran_test` database. Cypress ran against the local development servers and database. SEC-003 was also run against the deployed site.
 
 ## Summary
 
 | Suite | Tool | Files | Tests | Passed | Failed | Skipped |
 |---|---|---|---|---|---|---|
-| Server: unit and API | Jest + supertest | 35 | 1,011 | 1,011 | 0 | 0 |
-| Web: unit and component | Jest + React Testing Library | 45 | 595 | 595 | 0 | 0 |
+| Server: unit and API | Jest + supertest | 38 | 1,109 | 1,109 | 0 | 0 |
+| Web: unit and component | Jest + React Testing Library | 49 | 641 | 641 | 0 | 0 |
 | Browser: functional, security and accessibility | Cypress | 34 | 447 | 441 | 0 | 6 (see below) |
 | HTTPS checks against the deployed site | Cypress | 1 | 5 | 5 | 0 | 0 |
 
@@ -57,19 +57,20 @@ Measured by Jest (`npm run test:coverage`), which counts the lines, branches and
 
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
-| Server (`server/src`, 29 files) | 99.16% (1063/1072) | 96.81% (548/566) | 100% (97/97) | 99.08% (975/984) |
-| Web (`web/src`, 49 files) | 97.53% (1620/1661) | 90.94% (1055/1160) | 97.63% (330/338) | 99.26% (1483/1494) |
+| Server (`server/src`, 32 files) | 98.69% (1,207/1,223) | 96.65% (607/628) | 100% (110/110) | 98.58% (1,112/1,128) |
+| Web (`web/src`, 52 files) | 97.52% (1,775/1,820) | 91.4% (1,201/1,314) | 97.54% (358/367) | 99.32% (1,622/1,633) |
 
 `server/src/index.ts` and `web/src/main.tsx` are left out: they only start the listener and mount the app in a browser, and the tests build the app with their own router. Test files and test helpers are not counted.
 
-Files below 100% of lines on the server: `routes/businesses.ts` (91.9%) and `routes/events.ts` (97.1%). On the web: `components/route-guards.tsx` (95.2%), `pages/forum-search.tsx` (95.7%), `lib/theme.ts` (96.0%), `pages/forum-category.tsx` (96.0%) and `pages/reset-password.tsx` (97.1%). Every other file has full line coverage. The gaps that remain are mostly branches, such as error paths. The HTML reports (`server/coverage/index.html` and `web/coverage/index.html`, not committed) list the exact lines.
+Files below 100% of lines on the server: `routes/businesses.ts` (91.86%), `routes/admin.ts` (96.71%), `routes/events.ts` (97.05%). On the web: `components/route-guards.tsx` (95.23%), `pages/forum-search.tsx` (95.71%), `lib/theme.ts` (96%), `pages/forum-category.tsx` (96%), `pages/reset-password.tsx` (97.14%), `pages/new-forum-post.tsx` (98.07%), `pages/new-business.tsx` (98.82%), `pages/forum-comments.tsx` (98.85%). Every other file has full line coverage. The gaps that remain are mostly branches, such as error paths. The HTML reports (`server/coverage/index.html` and `web/coverage/index.html`, not committed) list the exact lines.
 
 ## What the tests do not show
 
 * The OWASP ZAP scans were repeated on 2026-12-11 against the current code. In that full scan the browser crawl and the DOM based XSS rule could not run (the container ran out of memory and has no usable browser), so DOM based XSS was last tested on 2026-12-03. Details are in [security-testing.md](security-testing.md).
 * The load test (REQ-4.5.5) ran on an 8-core development machine, not on the deployed host. See [load-testing.md](load-testing.md).
 * The deployed site's first request after it has been idle took 22.7 seconds on 2026-12-11. The hosting tier in use sleeps when idle, and that first request is far over the 2-second response requirement (4.5.2). Requests after it are fast.
-* Run the suites one at a time. With server and web suites running together under coverage, two web tests timed out because the machine was overloaded. The same tests passed when the web suite ran alone.
+* Run the suites one at a time. With server and web suites running together under coverage, some web tests timed out because the machine was overloaded. Under coverage with 8 parallel workers one timing-sensitive web test also failed once; it passed alone and in a run with `--maxWorkers=4`.
+* The Cypress figures are from before the last three features (account deletion, administrator editing, system messages), which have Jest tests but no Cypress specs yet.
 
 ## How to run
 

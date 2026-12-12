@@ -249,6 +249,38 @@ describe('System messages', () => {
     });
   });
 
+  describe('when the messages cannot be counted', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    // Logging in must never depend on the messages table: here its queries fail and everything else works
+    function breakMessages() {
+      const query = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+      jest.spyOn(pool, 'query').mockImplementation(((...args: unknown[]) =>
+        String(args[0]).includes('system_messages') ? Promise.reject(new Error('relation "system_messages" does not exist')) : query(...args)) as never);
+      return jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    }
+
+    it('still logs in, with nothing shown as unread', async () => {
+      const error = breakMessages();
+
+      const res = await browser(app).post('/api/auth/login').send({ email: 'member@test.com', password: 'Test123@' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.email).toBe('member@test.com');
+      expect(res.body.unreadMessages).toBe(0);
+      expect(error).toHaveBeenCalledWith('Could not count unread messages', 'relation "system_messages" does not exist');
+    });
+
+    it('still answers /api/auth/me', async () => {
+      breakMessages();
+
+      const res = await me();
+
+      expect(res.status).toBe(200);
+      expect(res.body.unreadMessages).toBe(0);
+    });
+  });
+
   it('stays when its sender is removed', async () => {
     await send();
 
