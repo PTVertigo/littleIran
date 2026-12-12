@@ -11,6 +11,7 @@ import { EventDetailPage } from './pages/event-detail';
 import { EventsPage } from './pages/events';
 import { NewEventPage } from './pages/new-event';
 import { NewForumPostPage } from './pages/new-forum-post';
+import { DeleteAccountPage } from './pages/delete-account';
 import { ChangePasswordPage } from './pages/change-password';
 import { DashboardPage } from './pages/dashboard';
 import { EditProfilePage } from './pages/edit-profile';
@@ -56,6 +57,8 @@ export const routes: RouteObject[] = [
           },
           // Open to anyone holding the emailed link, logged in or not
           { path: 'reset-password', element: <ResetPasswordPage /> },
+          // Not under RequireAuth: the page shows its own confirmation after the session has ended
+          { path: 'delete-account', element: <DeleteAccountPage /> },
           {
             element: <RequireAuth />,
             children: [

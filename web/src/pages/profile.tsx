@@ -56,6 +56,10 @@ export function ProfilePage() {
           <p>
             <Link to={`/users/${user.id}`}>See how other members see your profile</Link>
           </p>
+          {/* REQ-3.2.4 */}
+          <p>
+            <Link to="/delete-account">Delete my account</Link>
+          </p>
         </>
       )}
     </section>

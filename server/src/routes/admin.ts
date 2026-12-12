@@ -90,7 +90,7 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
   }
   const { rows } = await pool.query(
     `UPDATE users SET status = 'active', failed_login_count = 0, first_failed_login_at = NULL, locked_until = NULL
-     WHERE id = $1 AND status = 'inactive' RETURNING id`,
+     WHERE id = $1 AND status = 'inactive' AND email NOT LIKE '%@deleted.invalid' RETURNING id`,
     [id],
   );
   if (rows[0]) {
@@ -98,9 +98,12 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
     res.json({ user: { id: rows[0].id, status: 'active' } });
     return;
   }
-  const exists = await pool.query('SELECT 1 FROM users WHERE id = $1', [id]);
-  if (exists.rowCount) res.status(409).json({ error: 'This account is already active.' });
-  else res.status(404).json({ error: 'User not found.' });
+  const exists = await pool.query('SELECT email FROM users WHERE id = $1', [id]);
+  if (!exists.rowCount) res.status(404).json({ error: 'User not found.' });
+  // REQ-3.2.4 an account its owner deleted has no one to give it back to
+  else if (exists.rows[0].email.endsWith('@deleted.invalid')) {
+    res.status(409).json({ error: 'The owner deleted this account, so it cannot be reactivated.' });
+  } else res.status(409).json({ error: 'This account is already active.' });
 });
 
 // REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,

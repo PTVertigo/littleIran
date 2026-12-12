@@ -280,6 +280,18 @@ main:focus {
   background: var(--surface-selected);
 }
 
+/* The button for something that cannot be undone, such as deleting an account. Red text keeps its contrast in both themes. */
+.button--danger {
+  border: 2px solid var(--error);
+  background: transparent;
+  color: var(--error);
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--error);
+  color: var(--background);
+}
+
 /* Buttons next to each other: a row that wraps, with a gap */
 p:has(> .button),
 .page-actions {
