@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import { validateBusiness } from '../business-validation';
 import { pool } from '../db';
+import { validateEvent } from '../event-validation';
 import { requireAdmin } from '../middleware/admin';
 import { logSecurity } from '../security-log';
 import { PAGE_SIZE, USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
@@ -104,6 +106,147 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
   else if (exists.rows[0].email.endsWith('@deleted.invalid')) {
     res.status(409).json({ error: 'The owner deleted this account, so it cannot be reactivated.' });
   } else res.status(409).json({ error: 'This account is already active.' });
+});
+
+// REQ-3.8.12 correct a published business listing. Only an approved listing can be edited here (a pending or
+// rejected one belongs to its submitter's review), and it stays approved, so it does not leave the directory.
+// The GET fills the edit form with the listing as it is now.
+adminRouter.get('/businesses/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const found = isRecordId(id)
+    ? await pool.query(
+        `SELECT name, category_id AS "categoryId", description, street, city, postal_code AS "postalCode", phone, email,
+                coalesce(website, '') AS website
+         FROM businesses WHERE id = $1 AND status = 'approved'`,
+        [id],
+      )
+    : { rows: [] };
+  if (!found.rows[0]) {
+    res.status(404).json({ error: 'Business not found.' });
+    return;
+  }
+  const { rows: hours } = await pool.query(
+    `SELECT day_of_week AS day, to_char(opens_at, 'HH24:MI') AS opens, to_char(closes_at, 'HH24:MI') AS closes
+     FROM business_hours WHERE business_id = $1 ORDER BY day_of_week`,
+    [id],
+  );
+  res.json({ business: { ...found.rows[0], hours } });
+});
+
+adminRouter.put('/businesses/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const published = isRecordId(id)
+    ? await pool.query("SELECT 1 FROM businesses WHERE id = $1 AND status = 'approved'", [id])
+    : { rowCount: 0 };
+  if (!published.rowCount) {
+    res.status(404).json({ error: 'Business not found.' });
+    return;
+  }
+
+  const { errors, value } = validateBusiness(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const category = await pool.query("SELECT 1 FROM categories WHERE id = $1 AND type = 'business'", [value.categoryId]);
+  if (!category.rowCount) {
+    res.status(400).json({ errors: { categoryId: 'Choose a category.' } });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE businesses SET category_id = $2, name = $3, description = $4, street = $5, city = $6, postal_code = $7,
+              phone = $8, email = $9, website = $10
+       WHERE id = $1 AND status = 'approved'`,
+      [id, value.categoryId, value.name, value.description, value.street, value.city, value.postalCode, value.phone, value.email, value.website],
+    );
+    if (!updated.rowCount) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Business not found.' });
+      return;
+    }
+    await client.query('DELETE FROM business_hours WHERE business_id = $1', [id]);
+    for (const { day, opens, closes } of value.hours) {
+      await client.query(
+        'INSERT INTO business_hours (business_id, day_of_week, opens_at, closes_at) VALUES ($1, $2, $3, $4)',
+        [id, day, opens, closes],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  logSecurity('business edited', { userId: req.auth!.user.id, businessId: id });
+  res.json({ business: { id, name: value.name, status: 'approved' } });
+});
+
+// REQ-3.8.12 the same for a published event. The date and times are Ontario wall-clock time. There is no
+// "must be in the future" rule here, since a mistake in an event that has already happened is worth fixing too.
+adminRouter.get('/events/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const found = isRecordId(id)
+    ? await pool.query(
+        `SELECT title, category_id AS "categoryId", description, location,
+                to_char(starts_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD') AS date,
+                to_char(starts_at AT TIME ZONE 'America/Toronto', 'HH24:MI') AS "startTime",
+                coalesce(to_char(ends_at AT TIME ZONE 'America/Toronto', 'HH24:MI'), '') AS "endTime",
+                organizer_name AS "organizerName", organizer_contact AS "organizerContact"
+         FROM events WHERE id = $1 AND status = 'approved'`,
+        [id],
+      )
+    : { rows: [] };
+  if (!found.rows[0]) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+  res.json({ event: found.rows[0] });
+});
+
+adminRouter.put('/events/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const published = isRecordId(id)
+    ? await pool.query("SELECT 1 FROM events WHERE id = $1 AND status = 'approved'", [id])
+    : { rowCount: 0 };
+  if (!published.rowCount) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+
+  const { errors, value } = validateEvent(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const category = await pool.query("SELECT 1 FROM categories WHERE id = $1 AND type = 'event'", [value.categoryId]);
+  if (!category.rowCount) {
+    res.status(400).json({ errors: { categoryId: 'Choose a category.' } });
+    return;
+  }
+
+  const { rows } = await pool.query<{ id: string }>(
+    `WITH times AS (
+       SELECT ($2::date + $3::time) AT TIME ZONE 'America/Toronto' AS starts_at,
+              CASE WHEN $4::time IS NULL THEN NULL ELSE ($2::date + $4::time) AT TIME ZONE 'America/Toronto' END AS ends_at
+     )
+     UPDATE events SET category_id = $5, title = $6, description = $7, location = $8, organizer_name = $9, organizer_contact = $10,
+            starts_at = times.starts_at, ends_at = times.ends_at
+     FROM times
+     WHERE events.id = $1 AND events.status = 'approved'
+     RETURNING events.id`,
+    [id, value.date, value.startTime, value.endTime, value.categoryId, value.title, value.description, value.location, value.organizerName, value.organizerContact],
+  );
+  if (!rows[0]) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+  logSecurity('event edited', { userId: req.auth!.user.id, eventId: id });
+  res.json({ event: { id, title: value.title, status: 'approved' } });
 });
 
 // REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,

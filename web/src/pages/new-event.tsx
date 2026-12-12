@@ -28,7 +28,10 @@ const emptyForm = (): EventForm => ({
 // Screen "create event". REQ-3.4 a member submits an event, which waits for approval before it is public
 export function NewEventPage() {
   // REQ-3.6.3 ?resubmit=<id> opens a rejected event of the member's own, filled in, to improve and send again
-  const resubmitId = useSearchParams()[0].get('resubmit') ?? '';
+  const params = useSearchParams()[0];
+  const resubmitId = params.get('resubmit') ?? '';
+  // REQ-3.8.12 ?edit=<id> opens a published event for an administrator to correct. The server refuses anyone else.
+  const editId = params.get('edit') ?? '';
   const [reason, setReason] = useState('');
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -43,6 +46,21 @@ export function NewEventPage() {
       .then((body) => setCategories(body.categories))
       .catch((err) => setLoadError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.'));
   }, []);
+
+  useEffect(() => {
+    if (!editId) return;
+    apiRequest<{ event: EventForm }>(`/api/admin/events/${encodeURIComponent(editId)}`)
+      .then(({ event }) => setValues({ ...emptyForm(), ...event }))
+      .catch((err) =>
+        setLoadError(
+          err instanceof ApiError && err.status === 404
+            ? 'This event cannot be edited. Only published events can.'
+            : err instanceof ApiError
+              ? err.message
+              : 'Something went wrong. Please try again.',
+        ),
+      );
+  }, [editId]);
 
   useEffect(() => {
     if (!resubmitId) return;
@@ -88,8 +106,8 @@ export function NewEventPage() {
     try {
       const { event: created } = await apiRequest<{
         event: { id: string; title: string };
-      }>(resubmitId ? `/api/events/${encodeURIComponent(resubmitId)}` : '/api/events', {
-        method: resubmitId ? 'PUT' : 'POST',
+      }>(editId ? `/api/admin/events/${encodeURIComponent(editId)}` : resubmitId ? `/api/events/${encodeURIComponent(resubmitId)}` : '/api/events', {
+        method: editId || resubmitId ? 'PUT' : 'POST',
         body: {
           title: values.title.trim(),
           categoryId: values.categoryId,
@@ -112,6 +130,23 @@ export function NewEventPage() {
       }
     }
     setLoading(false);
+  }
+
+  if (submitted !== null && editId) {
+    return (
+      <section className="form-page">
+        <h1>Event updated</h1>
+        <p role="status" className="success-banner">
+          {submitted} has been updated. The changes are public now.
+        </p>
+        <p className="form-footer">
+          <Link to={`/events/${editId}`}>See the event</Link>
+        </p>
+        <p className="form-footer">
+          <Link to="/events">Back to the events</Link>
+        </p>
+      </section>
+    );
   }
 
   if (submitted !== null) {
@@ -148,9 +183,11 @@ export function NewEventPage() {
 
   return (
     <section className="form-page">
-      <h1>{resubmitId ? 'Resubmit your event' : 'Add an event'}</h1>
+      <h1>{editId ? 'Edit event' : resubmitId ? 'Resubmit your event' : 'Add an event'}</h1>
       <p className="muted">
-        {resubmitId
+        {editId
+          ? 'Correct the event. Changes are public as soon as you save them.'
+          : resubmitId
           ? 'Improve the event and send it again. An administrator will review it again.'
           : 'Tell the community about a cultural event. An administrator reviews every event before it is published.'}
       </p>
@@ -163,7 +200,7 @@ export function NewEventPage() {
       {loadError && <ErrorBanner message={loadError} />}
       {!loadError && !categories && <Spinner label="Loading the form" />}
 
-      {categories && (
+      {categories && !(editId && loadError) && (
         <form onSubmit={submit} noValidate className="form">
           {error && <ErrorBanner message={error} />}
           <TextField label="Event name" {...bind('title')} />
@@ -186,7 +223,7 @@ export function NewEventPage() {
           <TextField label="Organizer name" autoComplete="organization" {...bind('organizerName')} />
           <TextField label="Organizer contact" hint="An email address or a phone number." {...bind('organizerContact')} />
           <button type="submit" className="button" disabled={loading}>
-            {loading ? 'Submitting…' : resubmitId ? 'Resubmit for review' : 'Submit for review'}
+            {loading ? (editId ? 'Saving…' : 'Submitting…') : editId ? 'Save changes' : resubmitId ? 'Resubmit for review' : 'Submit for review'}
           </button>
         </form>
       )}

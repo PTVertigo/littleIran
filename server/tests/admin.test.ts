@@ -72,9 +72,13 @@ describe('Administrator endpoints', () => {
     ['post', '/api/admin/businesses/1/reject'],
     ['post', '/api/admin/events/1/approve'],
     ['post', '/api/admin/events/1/reject'],
+    ['get', '/api/admin/businesses/1'],
+    ['put', '/api/admin/businesses/1'],
+    ['get', '/api/admin/events/1'],
+    ['put', '/api/admin/events/1'],
   ] as const;
 
-  const call = (method: 'get' | 'post' | 'delete', path: string, token: string | null) =>
+  const call = (method: 'get' | 'post' | 'put' | 'delete', path: string, token: string | null) =>
     browser(app, token ?? undefined)[method](path).send({ reason: 'x' });
 
   // API-005
@@ -118,6 +122,10 @@ describe('Administrator endpoints', () => {
       ['delete', '/api/admin/posts/:id'],
       ['post', '/api/admin/businesses/:id/approve'],
       ['post', '/api/admin/events/:id/reject'],
+      ['get', '/api/admin/businesses/:id'],
+      ['put', '/api/admin/businesses/:id'],
+      ['get', '/api/admin/events/:id'],
+      ['put', '/api/admin/events/:id'],
       ['get', '/api/admin/users?page=:id'],
       ['get', '/api/admin/flagged-posts?status=:id'],
       ['get', '/api/admin/flagged-posts?page=:id'],

@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { ApiError, apiRequest } from '../lib/api';
+import { useSession } from '../lib/session';
 import { formatEventWhen } from '../lib/format';
 
 type EventDetail = {
@@ -33,6 +34,7 @@ function EventDetailView({ id }: { id: string }) {
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState('');
+  const { state } = useSession();
 
   useEffect(() => {
     let current = true;
@@ -83,6 +85,14 @@ function EventDetailView({ id }: { id: string }) {
         {event.past && ' · Past event'}
       </p>
       <p>{event.description}</p>
+      {/* REQ-3.8.12 */}
+      {state.status === 'signedIn' && state.user.role === 'admin' && (
+        <p>
+          <Link to={`/events/new?edit=${event.id}`} className="button button--outline">
+            Edit this event
+          </Link>
+        </p>
+      )}
 
       <h2>When and where</h2>
       <dl className="details">
