@@ -23,7 +23,7 @@ type Submission = {
   submitterEmail: string | null;
 };
 
-type Pending = { businesses: Submission[]; events: Submission[] };
+type Pending = { businesses: Submission[]; events: Submission[]; flaggedPosts: number };
 type Kind = 'businesses' | 'events';
 
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
@@ -59,9 +59,17 @@ export function AdminPage() {
       <p role="status" ref={statusRef} tabIndex={-1} className={message ? 'success-banner' : undefined}>
         {message}
       </p>
-      <p>
-        <Link to="/admin/flagged-posts">Flagged forum posts</Link>
-      </p>
+      {pending && <FlaggedSummary count={pending.flaggedPosts} />}
+      {/* REQ-3.8.13 */}
+      <section className="notice" aria-labelledby="messages-summary">
+        <h2 id="messages-summary">Messages to members</h2>
+        <p>Tell every member about a change to the site or a community announcement.</p>
+        <p>
+          <Link to="/admin/messages" className="button button--outline">
+            Send a message
+          </Link>
+        </p>
+      </section>
       <h2>Pending submissions{pending ? ` (${total})` : ''}</h2>
       {error ? (
         <ErrorBanner message={error} />
@@ -77,6 +85,26 @@ export function AdminPage() {
         </>
       )}
       <AdminUsers onMessage={setMessage} />
+    </section>
+  );
+}
+
+// REQ-3.8.9 how many forum posts members have reported, and the way to the page where they are dealt with. It stands
+// out while some are waiting, so a report is not missed.
+function FlaggedSummary({ count }: { count: number }) {
+  return (
+    <section className={count > 0 ? 'notice notice--attention' : 'notice'} aria-labelledby="flagged-summary">
+      <h2 id="flagged-summary">Flagged forum posts ({count})</h2>
+      <p>
+        {count === 0
+          ? 'No posts are waiting for review.'
+          : `${count} ${count === 1 ? 'post has' : 'posts have'} been reported by members. Read the reports, then hide ${count === 1 ? 'it' : 'them'}, keep ${count === 1 ? 'it' : 'them'} published or delete ${count === 1 ? 'it' : 'them'}.`}
+      </p>
+      <p>
+        <Link to="/admin/flagged-posts" className="button">
+          Review flagged posts
+        </Link>
+      </p>
     </section>
   );
 }

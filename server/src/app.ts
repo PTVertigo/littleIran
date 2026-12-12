@@ -11,6 +11,7 @@ import { adminRouter } from './routes/admin';
 import { submissionsRouter } from './routes/submissions';
 import { categoriesRouter } from './routes/categories';
 import { passwordResetRouter } from './routes/password-reset';
+import { messagesRouter } from './routes/messages';
 import { usersRouter } from './routes/users';
 
 // REQ-4.2 never leak stack traces or database details to the client
@@ -64,6 +65,7 @@ export function createApp({ webDist }: { webDist?: string } = {}) {
   app.use('/api/admin', adminRouter);
   app.use('/api/submissions', submissionsRouter);
   app.use('/api/categories', categoriesRouter);
+  app.use('/api/messages', messagesRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/auth', passwordResetRouter);

@@ -4,6 +4,8 @@ import { Layout } from './components/layout';
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/route-guards';
 import { AdminPage } from './pages/admin';
 import { AdminFlaggedPage } from './pages/admin-flagged';
+import { AdminMessagesPage } from './pages/admin-messages';
+import { MessagesPage } from './pages/messages';
 import { SubmissionsPage } from './pages/submissions';
 import { BusinessDetailPage } from './pages/business-detail';
 import { BusinessesPage } from './pages/businesses';
@@ -11,6 +13,7 @@ import { EventDetailPage } from './pages/event-detail';
 import { EventsPage } from './pages/events';
 import { NewEventPage } from './pages/new-event';
 import { NewForumPostPage } from './pages/new-forum-post';
+import { DeleteAccountPage } from './pages/delete-account';
 import { ChangePasswordPage } from './pages/change-password';
 import { DashboardPage } from './pages/dashboard';
 import { EditProfilePage } from './pages/edit-profile';
@@ -56,6 +59,8 @@ export const routes: RouteObject[] = [
           },
           // Open to anyone holding the emailed link, logged in or not
           { path: 'reset-password', element: <ResetPasswordPage /> },
+          // Not under RequireAuth: the page shows its own confirmation after the session has ended
+          { path: 'delete-account', element: <DeleteAccountPage /> },
           {
             element: <RequireAuth />,
             children: [
@@ -66,6 +71,7 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: 'admin', element: <AdminPage /> },
                   { path: 'admin/flagged-posts', element: <AdminFlaggedPage /> },
+                  { path: 'admin/messages', element: <AdminMessagesPage /> },
                 ],
               },
               // Static, so it wins over businesses/:id; only a logged-in member can submit a listing
@@ -74,6 +80,7 @@ export const routes: RouteObject[] = [
               { path: 'events/new', element: <NewEventPage /> },
               // Only a logged-in member can write a post
               { path: 'forum/posts/new', element: <NewForumPostPage /> },
+              { path: 'messages', element: <MessagesPage /> },
               { path: 'profile', element: <ProfilePage /> },
               { path: 'profile/edit', element: <EditProfilePage /> },
               { path: 'users/:id', element: <PublicProfilePage /> },

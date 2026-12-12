@@ -6,6 +6,7 @@
     "build": "npm --prefix web ci --include=dev && npm --prefix web run build && npm --prefix server ci",
     "start": "npm --prefix server run migrate && npm --prefix server start",
     "test": "npm --prefix server test && npm --prefix web test",
+    "test:coverage": "npm --prefix server run test:coverage && npm --prefix web run test:coverage",
     "cy:open": "env -u ELECTRON_RUN_AS_NODE cypress open --project web",
     "cy:run": "env -u ELECTRON_RUN_AS_NODE cypress run --project web",
     "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",

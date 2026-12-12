@@ -1,5 +1,8 @@
 import { Router } from 'express';
+import { validateBusiness } from '../business-validation';
 import { pool } from '../db';
+import { validateEvent } from '../event-validation';
+import { validateMessage } from '../message-validation';
 import { requireAdmin } from '../middleware/admin';
 import { logSecurity } from '../security-log';
 import { PAGE_SIZE, USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
@@ -10,7 +13,9 @@ adminRouter.use(requireAdmin);
 
 export const REASON_MAX = 500;
 
-// REQ-3.8.1 everything waiting for a decision, oldest first so nothing is left behind
+// REQ-3.8.1 everything waiting for a decision, oldest first so nothing is left behind. It also says how many forum
+// posts members have reported (REQ-3.8.9), so the dashboard can point the administrator at them; the posts
+// themselves come from /flagged-posts.
 adminRouter.get('/submissions', async (_req, res) => {
   const businesses = await pool.query(
     `SELECT b.id, b.name AS title, c.name AS category, b.description, b.city AS location, b.created_at AS "submittedAt",
@@ -24,7 +29,8 @@ adminRouter.get('/submissions', async (_req, res) => {
      FROM events e JOIN categories c ON c.id = e.category_id LEFT JOIN users u ON u.id = e.user_id
      WHERE e.status = 'pending' ORDER BY e.created_at, e.id`,
   );
-  res.json({ businesses: businesses.rows, events: events.rows });
+  const flagged = await pool.query("SELECT count(*)::int AS total FROM forum_posts WHERE status = 'flagged'");
+  res.json({ businesses: businesses.rows, events: events.rows, flaggedPosts: flagged.rows[0].total });
 });
 
 // REQ-3.8.6 every registered user with email, name, role and account status, oldest account first, 20 to a page.
@@ -87,7 +93,7 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
   }
   const { rows } = await pool.query(
     `UPDATE users SET status = 'active', failed_login_count = 0, first_failed_login_at = NULL, locked_until = NULL
-     WHERE id = $1 AND status = 'inactive' RETURNING id`,
+     WHERE id = $1 AND status = 'inactive' AND email NOT LIKE '%@deleted.invalid' RETURNING id`,
     [id],
   );
   if (rows[0]) {
@@ -95,9 +101,182 @@ adminRouter.post('/users/:id/reactivate', async (req, res) => {
     res.json({ user: { id: rows[0].id, status: 'active' } });
     return;
   }
-  const exists = await pool.query('SELECT 1 FROM users WHERE id = $1', [id]);
-  if (exists.rowCount) res.status(409).json({ error: 'This account is already active.' });
-  else res.status(404).json({ error: 'User not found.' });
+  const exists = await pool.query('SELECT email FROM users WHERE id = $1', [id]);
+  if (!exists.rowCount) res.status(404).json({ error: 'User not found.' });
+  // REQ-3.2.4 an account its owner deleted has no one to give it back to
+  else if (exists.rows[0].email.endsWith('@deleted.invalid')) {
+    res.status(409).json({ error: 'The owner deleted this account, so it cannot be reactivated.' });
+  } else res.status(409).json({ error: 'This account is already active.' });
+});
+
+// REQ-3.8.12 correct a published business listing. Only an approved listing can be edited here (a pending or
+// rejected one belongs to its submitter's review), and it stays approved, so it does not leave the directory.
+// The GET fills the edit form with the listing as it is now.
+adminRouter.get('/businesses/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const found = isRecordId(id)
+    ? await pool.query(
+        `SELECT name, category_id AS "categoryId", description, street, city, postal_code AS "postalCode", phone, email,
+                coalesce(website, '') AS website
+         FROM businesses WHERE id = $1 AND status = 'approved'`,
+        [id],
+      )
+    : { rows: [] };
+  if (!found.rows[0]) {
+    res.status(404).json({ error: 'Business not found.' });
+    return;
+  }
+  const { rows: hours } = await pool.query(
+    `SELECT day_of_week AS day, to_char(opens_at, 'HH24:MI') AS opens, to_char(closes_at, 'HH24:MI') AS closes
+     FROM business_hours WHERE business_id = $1 ORDER BY day_of_week`,
+    [id],
+  );
+  res.json({ business: { ...found.rows[0], hours } });
+});
+
+adminRouter.put('/businesses/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const published = isRecordId(id)
+    ? await pool.query("SELECT 1 FROM businesses WHERE id = $1 AND status = 'approved'", [id])
+    : { rowCount: 0 };
+  if (!published.rowCount) {
+    res.status(404).json({ error: 'Business not found.' });
+    return;
+  }
+
+  const { errors, value } = validateBusiness(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const category = await pool.query("SELECT 1 FROM categories WHERE id = $1 AND type = 'business'", [value.categoryId]);
+  if (!category.rowCount) {
+    res.status(400).json({ errors: { categoryId: 'Choose a category.' } });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE businesses SET category_id = $2, name = $3, description = $4, street = $5, city = $6, postal_code = $7,
+              phone = $8, email = $9, website = $10
+       WHERE id = $1 AND status = 'approved'`,
+      [id, value.categoryId, value.name, value.description, value.street, value.city, value.postalCode, value.phone, value.email, value.website],
+    );
+    if (!updated.rowCount) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Business not found.' });
+      return;
+    }
+    await client.query('DELETE FROM business_hours WHERE business_id = $1', [id]);
+    for (const { day, opens, closes } of value.hours) {
+      await client.query(
+        'INSERT INTO business_hours (business_id, day_of_week, opens_at, closes_at) VALUES ($1, $2, $3, $4)',
+        [id, day, opens, closes],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  logSecurity('business edited', { userId: req.auth!.user.id, businessId: id });
+  res.json({ business: { id, name: value.name, status: 'approved' } });
+});
+
+// REQ-3.8.12 the same for a published event. The date and times are Ontario wall-clock time. There is no
+// "must be in the future" rule here, since a mistake in an event that has already happened is worth fixing too.
+adminRouter.get('/events/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const found = isRecordId(id)
+    ? await pool.query(
+        `SELECT title, category_id AS "categoryId", description, location,
+                to_char(starts_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD') AS date,
+                to_char(starts_at AT TIME ZONE 'America/Toronto', 'HH24:MI') AS "startTime",
+                coalesce(to_char(ends_at AT TIME ZONE 'America/Toronto', 'HH24:MI'), '') AS "endTime",
+                organizer_name AS "organizerName", organizer_contact AS "organizerContact"
+         FROM events WHERE id = $1 AND status = 'approved'`,
+        [id],
+      )
+    : { rows: [] };
+  if (!found.rows[0]) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+  res.json({ event: found.rows[0] });
+});
+
+adminRouter.put('/events/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const published = isRecordId(id)
+    ? await pool.query("SELECT 1 FROM events WHERE id = $1 AND status = 'approved'", [id])
+    : { rowCount: 0 };
+  if (!published.rowCount) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+
+  const { errors, value } = validateEvent(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const category = await pool.query("SELECT 1 FROM categories WHERE id = $1 AND type = 'event'", [value.categoryId]);
+  if (!category.rowCount) {
+    res.status(400).json({ errors: { categoryId: 'Choose a category.' } });
+    return;
+  }
+
+  const { rows } = await pool.query<{ id: string }>(
+    `WITH times AS (
+       SELECT ($2::date + $3::time) AT TIME ZONE 'America/Toronto' AS starts_at,
+              CASE WHEN $4::time IS NULL THEN NULL ELSE ($2::date + $4::time) AT TIME ZONE 'America/Toronto' END AS ends_at
+     )
+     UPDATE events SET category_id = $5, title = $6, description = $7, location = $8, organizer_name = $9, organizer_contact = $10,
+            starts_at = times.starts_at, ends_at = times.ends_at
+     FROM times
+     WHERE events.id = $1 AND events.status = 'approved'
+     RETURNING events.id`,
+    [id, value.date, value.startTime, value.endTime, value.categoryId, value.title, value.description, value.location, value.organizerName, value.organizerContact],
+  );
+  if (!rows[0]) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+  logSecurity('event edited', { userId: req.auth!.user.id, eventId: id });
+  res.json({ event: { id, title: value.title, status: 'approved' } });
+});
+
+// REQ-3.8.13 send a message to every member. It shows up in each member's Messages page, and in the count
+// next to it, until they open it. Members who join later do not get it.
+adminRouter.post('/messages', async (req, res) => {
+  const { errors, value } = validateMessage(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO system_messages (sender_id, subject, body) VALUES ($1, $2, $3)
+     RETURNING id, subject, body, created_at AS "sentAt"`,
+    [req.auth!.user.id, value.subject, value.body],
+  );
+  // The text is free writing, so only the ids are logged (REQ-4.2.3)
+  logSecurity('system message sent', { userId: req.auth!.user.id, messageId: rows[0].id }, 'info');
+  res.status(201).json({ message: rows[0] });
+});
+
+// REQ-3.8.13 what has been sent, newest first, with how many members have opened each one
+adminRouter.get('/messages', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT m.id, m.subject, m.body, m.created_at AS "sentAt",
+            (SELECT count(*)::int FROM system_message_reads r WHERE r.message_id = m.id) AS "readCount",
+            (SELECT count(*)::int FROM users u WHERE u.status = 'active' AND u.created_at <= m.created_at) AS "recipientCount"
+     FROM system_messages m ORDER BY m.created_at DESC, m.id DESC LIMIT 50`,
+  );
+  res.json({ messages: rows });
 });
 
 // REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,

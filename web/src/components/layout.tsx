@@ -6,6 +6,7 @@ import { useRouteChrome } from '../lib/route-chrome';
 import { useSession } from '../lib/session';
 import { ErrorBanner } from './error-banner';
 import { Spinner } from './spinner';
+import { ThemeToggle } from './theme-toggle';
 
 const YEAR = new Date().getFullYear();
 
@@ -64,6 +65,18 @@ export function Layout() {
                       <NavLink to="/admin">Admin</NavLink>
                     </li>
                   )}
+                  {/* REQ-3.8.13 the number is text, not only a colour, and is read out as "2 unread" */}
+                  <li>
+                    <NavLink to="/messages">
+                      Messages
+                      {state.unreadMessages > 0 && (
+                        <span className="badge">
+                          {state.unreadMessages}
+                          <span className="visually-hidden"> unread</span>
+                        </span>
+                      )}
+                    </NavLink>
+                  </li>
                   <li>
                     <NavLink to="/profile">Profile</NavLink>
                   </li>
@@ -84,6 +97,9 @@ export function Layout() {
                   </li>
                 </>
               )}
+              <li>
+                <ThemeToggle />
+              </li>
             </ul>
           </nav>
         </div>

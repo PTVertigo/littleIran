@@ -72,10 +72,17 @@ describe('Administrator endpoints', () => {
     ['post', '/api/admin/businesses/1/reject'],
     ['post', '/api/admin/events/1/approve'],
     ['post', '/api/admin/events/1/reject'],
+    ['post', '/api/admin/messages'],
+    ['get', '/api/admin/messages'],
+    ['get', '/api/admin/businesses/1'],
+    ['put', '/api/admin/businesses/1'],
+    ['get', '/api/admin/events/1'],
+    ['put', '/api/admin/events/1'],
   ] as const;
 
-  const call = (method: 'get' | 'post' | 'delete', path: string, token: string | null) =>
-    browser(app, token ?? undefined)[method](path).send({ reason: 'x' });
+  const call = (method: 'get' | 'post' | 'put' | 'delete', path: string, token: string | null) =>
+    // The reason is for a rejection; the subject and body make a valid system message, so the request gets as far as the database
+    browser(app, token ?? undefined)[method](path).send({ reason: 'x', subject: 'x', body: 'x' });
 
   // API-005
   describe('who may use them', () => {
@@ -118,6 +125,10 @@ describe('Administrator endpoints', () => {
       ['delete', '/api/admin/posts/:id'],
       ['post', '/api/admin/businesses/:id/approve'],
       ['post', '/api/admin/events/:id/reject'],
+      ['get', '/api/admin/businesses/:id'],
+      ['put', '/api/admin/businesses/:id'],
+      ['get', '/api/admin/events/:id'],
+      ['put', '/api/admin/events/:id'],
       ['get', '/api/admin/users?page=:id'],
       ['get', '/api/admin/flagged-posts?status=:id'],
       ['get', '/api/admin/flagged-posts?page=:id'],
@@ -636,7 +647,20 @@ describe('Administrator endpoints', () => {
 
       const res = await get('/api/admin/submissions', admin.token);
 
-      expect(res.body).toEqual({ businesses: [], events: [] });
+      expect(res.body).toEqual({ businesses: [], events: [], flaggedPosts: 0 });
+    });
+
+    // REQ-3.8.9 the dashboard says how many reported posts are waiting
+    it('counts the forum posts waiting for review, and only those', async () => {
+      await pool.query('DELETE FROM forum_posts');
+      const category = await categoryOf('forum');
+      for (const status of ['flagged', 'flagged', 'hidden', 'approved']) {
+        await pool.query("INSERT INTO forum_posts (user_id, category_id, title, content, status) VALUES ($1, $2, 'Post', 'Some words.', $3)", [member.id, category, status]);
+      }
+
+      const res = await get('/api/admin/submissions', admin.token);
+
+      expect(res.body.flaggedPosts).toBe(2);
     });
   });
 

@@ -34,4 +34,7 @@ The web app proxies `/api` to the API, so open http://localhost:5173.
 ```bash
 cd server && npm run typecheck && npm test     # API tests (Jest + supertest)
 cd web && npm run typecheck && npm run lint && npm test   # unit tests (Jest + React Testing Library)
+npm run test:coverage                                         # both suites with coverage (from the repo root)
 ```
+
+Results of the full test plan and the coverage numbers are in [docs/test-report.md](docs/test-report.md).

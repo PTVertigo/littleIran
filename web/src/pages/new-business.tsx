@@ -35,7 +35,10 @@ const emptyForm = (): BusinessForm => ({
 // Screen "add listing". REQ-3.3 a member submits a business, which waits for approval before it is public
 export function NewBusinessPage() {
   // REQ-3.6.3 ?resubmit=<id> opens a rejected listing of the member's own, filled in, to improve and send again
-  const resubmitId = useSearchParams()[0].get('resubmit') ?? '';
+  const params = useSearchParams()[0];
+  const resubmitId = params.get('resubmit') ?? '';
+  // REQ-3.8.12 ?edit=<id> opens a published listing for an administrator to correct. The server refuses anyone else.
+  const editId = params.get('edit') ?? '';
   const [reason, setReason] = useState('');
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -50,6 +53,27 @@ export function NewBusinessPage() {
       .then((body) => setCategories(body.categories))
       .catch((err) => setLoadError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.'));
   }, []);
+
+  useEffect(() => {
+    if (!editId) return;
+    type Current = Omit<BusinessForm, 'hours'> & { hours: { day: number; opens: string; closes: string }[] };
+    apiRequest<{ business: Current }>(`/api/admin/businesses/${encodeURIComponent(editId)}`)
+      .then(({ business }) => {
+        const { hours, ...form } = business;
+        const week = emptyForm().hours;
+        for (const h of hours) week[h.day - 1] = { open: true, opens: h.opens, closes: h.closes };
+        setValues({ ...emptyForm(), ...form, hours: week });
+      })
+      .catch((err) =>
+        setLoadError(
+          err instanceof ApiError && err.status === 404
+            ? 'This listing cannot be edited. Only published listings can.'
+            : err instanceof ApiError
+              ? err.message
+              : 'Something went wrong. Please try again.',
+        ),
+      );
+  }, [editId]);
 
   useEffect(() => {
     if (!resubmitId) return;
@@ -108,8 +132,8 @@ export function NewBusinessPage() {
     try {
       const { business } = await apiRequest<{
         business: { id: string; name: string };
-      }>(resubmitId ? `/api/businesses/${encodeURIComponent(resubmitId)}` : '/api/businesses', {
-        method: resubmitId ? 'PUT' : 'POST',
+      }>(editId ? `/api/admin/businesses/${encodeURIComponent(editId)}` : resubmitId ? `/api/businesses/${encodeURIComponent(resubmitId)}` : '/api/businesses', {
+        method: editId || resubmitId ? 'PUT' : 'POST',
         body: {
           name: values.name.trim(),
           categoryId: values.categoryId,
@@ -133,6 +157,23 @@ export function NewBusinessPage() {
       }
     }
     setLoading(false);
+  }
+
+  if (submitted !== null && editId) {
+    return (
+      <section className="form-page">
+        <h1>Listing updated</h1>
+        <p role="status" className="success-banner">
+          {submitted} has been updated. The changes are public now.
+        </p>
+        <p className="form-footer">
+          <Link to={`/businesses/${editId}`}>See the listing</Link>
+        </p>
+        <p className="form-footer">
+          <Link to="/businesses">Back to the business directory</Link>
+        </p>
+      </section>
+    );
   }
 
   if (submitted !== null) {
@@ -169,9 +210,11 @@ export function NewBusinessPage() {
 
   return (
     <section className="form-page">
-      <h1>{resubmitId ? 'Resubmit your business' : 'Add a business'}</h1>
+      <h1>{editId ? 'Edit business listing' : resubmitId ? 'Resubmit your business' : 'Add a business'}</h1>
       <p className="muted">
-        {resubmitId
+        {editId
+          ? 'Correct the listing. Changes are public as soon as you save them.'
+          : resubmitId
           ? 'Improve the listing and send it again. An administrator will review it again.'
           : 'Tell the community about an Iranian-owned business. An administrator reviews every listing before it is published.'}
       </p>
@@ -184,7 +227,7 @@ export function NewBusinessPage() {
       {loadError && <ErrorBanner message={loadError} />}
       {!loadError && !categories && <Spinner label="Loading the form" />}
 
-      {categories && (
+      {categories && !(editId && loadError) && (
         <form onSubmit={submit} noValidate className="form">
           {error && <ErrorBanner message={error} />}
           <TextField label="Business name" autoComplete="organization" {...bind('name')} />
@@ -203,7 +246,7 @@ export function NewBusinessPage() {
           <TextField label="Website (optional)" type="url" hint="Starts with https://" {...bind('website')} />
           <HoursField hours={values.hours} error={fieldErrors.hours} onChange={setDay} />
           <button type="submit" className="button" disabled={loading}>
-            {loading ? 'Submitting…' : resubmitId ? 'Resubmit for review' : 'Submit for review'}
+            {loading ? (editId ? 'Saving…' : 'Submitting…') : editId ? 'Save changes' : resubmitId ? 'Resubmit for review' : 'Submit for review'}
           </button>
         </form>
       )}

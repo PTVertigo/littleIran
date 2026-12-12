@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { ErrorBanner } from '../components/error-banner';
 import { Spinner } from '../components/spinner';
 import { ApiError, apiRequest } from '../lib/api';
+import { useSession } from '../lib/session';
 import { DAY_NAMES, formatTime, safeWebUrl } from '../lib/format';
 
 type Hours = { day: number; opens: string; closes: string };
@@ -32,6 +33,7 @@ function BusinessDetailView({ id }: { id: string }) {
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState('');
+  const { state } = useSession();
 
   useEffect(() => {
     let current = true;
@@ -85,6 +87,14 @@ function BusinessDetailView({ id }: { id: string }) {
         {business.category} · {business.city}
       </p>
       <p>{business.description}</p>
+      {/* REQ-3.8.12 */}
+      {state.status === 'signedIn' && state.user.role === 'admin' && (
+        <p>
+          <Link to={`/businesses/new?edit=${business.id}`} className="button button--outline">
+            Edit this listing
+          </Link>
+        </p>
+      )}
 
       <h2>Contact</h2>
       <dl className="details">

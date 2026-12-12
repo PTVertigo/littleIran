@@ -36,7 +36,7 @@ describe('Flagged forum posts', () => {
     cy.clearCookies();
     logIn('admin@test.com', 'Admin123@');
     cy.get('nav a[href="/admin"]').click();
-    cy.contains('a', 'Flagged forum posts').click();
+    cy.contains('a', 'Review flagged posts').click();
     cy.contains('h1', 'Flagged forum posts');
 
     // The newest flag is on the last page
