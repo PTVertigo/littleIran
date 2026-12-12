@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { clearSessionCookie, setSessionCookie } from '../cookies';
 import { pool } from '../db';
 import { recordFailedLogin } from '../lockout';
-import { unreadMessageCount } from '../messages';
+import { unreadMessageCountOrZero } from '../messages';
 import { requireAuth } from '../middleware/auth';
 import { logSecurity } from '../security-log';
 import { createSession, deleteSession } from '../sessions';
@@ -65,12 +65,12 @@ authRouter.post('/login', async (req, res) => {
   );
   setSessionCookie(res, session.token, session.expiresAt);
   logSecurity('login succeeded', { userId: user.id }, 'info');
-  res.json({ expiresAt: session.expiresAt, user, unreadMessages: await unreadMessageCount(user.id) });
+  res.json({ expiresAt: session.expiresAt, user, unreadMessages: await unreadMessageCountOrZero(user.id) });
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
   // REQ-3.8.13 beside the user, so the header can show how many messages are waiting
-  res.json({ user: req.auth!.user, unreadMessages: await unreadMessageCount(req.auth!.user.id) });
+  res.json({ user: req.auth!.user, unreadMessages: await unreadMessageCountOrZero(req.auth!.user.id) });
 });
 
 // REQ-3.1.8 logout

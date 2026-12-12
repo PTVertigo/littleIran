@@ -12,3 +12,14 @@ export async function unreadMessageCount(userId: string): Promise<number> {
   );
   return rows[0].count;
 }
+
+// The count is a convenience beside the user, never a reason to refuse them. If it cannot be read (a failed query,
+// a migration that has not run yet), logging in and "who am I" still work, with nothing shown as unread.
+export async function unreadMessageCountOrZero(userId: string): Promise<number> {
+  try {
+    return await unreadMessageCount(userId);
+  } catch (err) {
+    console.error('Could not count unread messages', err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
