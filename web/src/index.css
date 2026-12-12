@@ -918,3 +918,44 @@ form:not(.form) > .field {
   text-align: left;
   white-space: nowrap;
 }
+
+/* System messages (REQ-3.8.13): one card each, the text kept as written with its line breaks */
+.message-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-4) 0;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.message-body {
+  white-space: pre-wrap;
+}
+
+/* The number of unread messages beside "Messages" in the header. Text on the selected-surface colour keeps its contrast in both themes. */
+.badge {
+  display: inline-block;
+  min-width: 1.5rem;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  background: var(--surface-selected);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* "New" beside the subject of a message that has not been opened before */
+.label-new {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--surface-selected);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 700;
+  vertical-align: middle;
+}

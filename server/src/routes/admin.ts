@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { validateBusiness } from '../business-validation';
 import { pool } from '../db';
 import { validateEvent } from '../event-validation';
+import { validateMessage } from '../message-validation';
 import { requireAdmin } from '../middleware/admin';
 import { logSecurity } from '../security-log';
 import { PAGE_SIZE, USER_PAGE_SIZE, pageDetails, parsePage } from '../pagination';
@@ -247,6 +248,35 @@ adminRouter.put('/events/:id', async (req, res) => {
   }
   logSecurity('event edited', { userId: req.auth!.user.id, eventId: id });
   res.json({ event: { id, title: value.title, status: 'approved' } });
+});
+
+// REQ-3.8.13 send a message to every member. It shows up in each member's Messages page, and in the count
+// next to it, until they open it. Members who join later do not get it.
+adminRouter.post('/messages', async (req, res) => {
+  const { errors, value } = validateMessage(req.body);
+  if (!value) {
+    res.status(400).json({ errors });
+    return;
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO system_messages (sender_id, subject, body) VALUES ($1, $2, $3)
+     RETURNING id, subject, body, created_at AS "sentAt"`,
+    [req.auth!.user.id, value.subject, value.body],
+  );
+  // The text is free writing, so only the ids are logged (REQ-4.2.3)
+  logSecurity('system message sent', { userId: req.auth!.user.id, messageId: rows[0].id }, 'info');
+  res.status(201).json({ message: rows[0] });
+});
+
+// REQ-3.8.13 what has been sent, newest first, with how many members have opened each one
+adminRouter.get('/messages', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT m.id, m.subject, m.body, m.created_at AS "sentAt",
+            (SELECT count(*)::int FROM system_message_reads r WHERE r.message_id = m.id) AS "readCount",
+            (SELECT count(*)::int FROM users u WHERE u.status = 'active' AND u.created_at <= m.created_at) AS "recipientCount"
+     FROM system_messages m ORDER BY m.created_at DESC, m.id DESC LIMIT 50`,
+  );
+  res.json({ messages: rows });
 });
 
 // REQ-3.8.9 forum posts that members have flagged and nobody has acted on yet, the longest waiting first,

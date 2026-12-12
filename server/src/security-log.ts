@@ -5,6 +5,7 @@ type Details = {
   postId?: string;
   businessId?: string;
   eventId?: string;
+  messageId?: string;
   method?: string;
   path?: string;
 };

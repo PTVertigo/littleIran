@@ -4,6 +4,8 @@ import { Layout } from './components/layout';
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/route-guards';
 import { AdminPage } from './pages/admin';
 import { AdminFlaggedPage } from './pages/admin-flagged';
+import { AdminMessagesPage } from './pages/admin-messages';
+import { MessagesPage } from './pages/messages';
 import { SubmissionsPage } from './pages/submissions';
 import { BusinessDetailPage } from './pages/business-detail';
 import { BusinessesPage } from './pages/businesses';
@@ -69,6 +71,7 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: 'admin', element: <AdminPage /> },
                   { path: 'admin/flagged-posts', element: <AdminFlaggedPage /> },
+                  { path: 'admin/messages', element: <AdminMessagesPage /> },
                 ],
               },
               // Static, so it wins over businesses/:id; only a logged-in member can submit a listing
@@ -77,6 +80,7 @@ export const routes: RouteObject[] = [
               { path: 'events/new', element: <NewEventPage /> },
               // Only a logged-in member can write a post
               { path: 'forum/posts/new', element: <NewForumPostPage /> },
+              { path: 'messages', element: <MessagesPage /> },
               { path: 'profile', element: <ProfilePage /> },
               { path: 'profile/edit', element: <EditProfilePage /> },
               { path: 'users/:id', element: <PublicProfilePage /> },

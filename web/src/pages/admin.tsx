@@ -60,6 +60,16 @@ export function AdminPage() {
         {message}
       </p>
       {pending && <FlaggedSummary count={pending.flaggedPosts} />}
+      {/* REQ-3.8.13 */}
+      <section className="notice" aria-labelledby="messages-summary">
+        <h2 id="messages-summary">Messages to members</h2>
+        <p>Tell every member about a change to the site or a community announcement.</p>
+        <p>
+          <Link to="/admin/messages" className="button button--outline">
+            Send a message
+          </Link>
+        </p>
+      </section>
       <h2>Pending submissions{pending ? ` (${total})` : ''}</h2>
       {error ? (
         <ErrorBanner message={error} />

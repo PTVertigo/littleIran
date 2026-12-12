@@ -72,6 +72,8 @@ describe('Administrator endpoints', () => {
     ['post', '/api/admin/businesses/1/reject'],
     ['post', '/api/admin/events/1/approve'],
     ['post', '/api/admin/events/1/reject'],
+    ['post', '/api/admin/messages'],
+    ['get', '/api/admin/messages'],
     ['get', '/api/admin/businesses/1'],
     ['put', '/api/admin/businesses/1'],
     ['get', '/api/admin/events/1'],
@@ -79,7 +81,8 @@ describe('Administrator endpoints', () => {
   ] as const;
 
   const call = (method: 'get' | 'post' | 'put' | 'delete', path: string, token: string | null) =>
-    browser(app, token ?? undefined)[method](path).send({ reason: 'x' });
+    // The reason is for a rejection; the subject and body make a valid system message, so the request gets as far as the database
+    browser(app, token ?? undefined)[method](path).send({ reason: 'x', subject: 'x', body: 'x' });
 
   // API-005
   describe('who may use them', () => {

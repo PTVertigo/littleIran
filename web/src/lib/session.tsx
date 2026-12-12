@@ -2,7 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { ApiError, apiRequest, type User } from './api';
 
-type SessionState = { status: 'loading' } | { status: 'signedOut' } | { status: 'signedIn'; user: User };
+type SessionState =
+  | { status: 'loading' }
+  | { status: 'signedOut' }
+  // REQ-3.8.13 unreadMessages: how many system messages the member has not opened yet
+  | { status: 'signedIn'; user: User; unreadMessages: number };
+
+type Me = { user: User; unreadMessages?: number };
 
 type SessionContextValue = {
   state: SessionState;
@@ -10,6 +16,8 @@ type SessionContextValue = {
   signOut: () => Promise<void>;
   // REQ-3.2.2 the name in the header and greeting follows a profile update
   updateUser: (user: User) => void;
+  // REQ-3.8.13 the Messages page has been opened, so nothing is unread any more
+  setUnreadMessages: (count: number) => void;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -19,8 +27,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   // REQ-3.1.5 a returning visitor whose session cookie is still live stays logged in
   useEffect(() => {
-    apiRequest<{ user: User }>('/api/auth/me')
-      .then(({ user }) => setState({ status: 'signedIn', user }))
+    apiRequest<Me>('/api/auth/me')
+      .then(({ user, unreadMessages }) => setState({ status: 'signedIn', user, unreadMessages: unreadMessages ?? 0 }))
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) console.error(err);
         setState({ status: 'signedOut' });
@@ -34,8 +42,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!signedIn) return;
     function recheck() {
       if (document.visibilityState !== 'visible') return;
-      apiRequest<{ user: User }>('/api/auth/me')
-        .then(({ user }) => setState({ status: 'signedIn', user }))
+      apiRequest<Me>('/api/auth/me')
+        .then(({ user, unreadMessages }) => setState({ status: 'signedIn', user, unreadMessages: unreadMessages ?? 0 }))
         .catch((err) => {
           // Only a definite 401 ends the session here; being offline must not log anyone out
           if (err instanceof ApiError && err.status === 401) setState({ status: 'signedOut' });
@@ -47,11 +55,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   // REQ-3.1.4 the server sets the session cookie; only the user comes back in the body
   const signIn = useCallback(async (email: string, password: string) => {
-    const { user } = await apiRequest<{ user: User }>('/api/auth/login', {
+    const { user, unreadMessages } = await apiRequest<Me>('/api/auth/login', {
       method: 'POST',
       body: { email, password },
     });
-    setState({ status: 'signedIn', user });
+    setState({ status: 'signedIn', user, unreadMessages: unreadMessages ?? 0 });
   }, []);
 
   // REQ-3.1.8 only the server can clear the HttpOnly cookie, so a failed request is not a logout.
@@ -64,10 +72,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateUser = useCallback((user: User) => {
-    setState((current) => (current.status === 'signedIn' ? { status: 'signedIn', user } : current));
+    setState((current) => (current.status === 'signedIn' ? { ...current, user } : current));
   }, []);
 
-  const value = useMemo(() => ({ state, signIn, signOut, updateUser }), [state, signIn, signOut, updateUser]);
+  const setUnreadMessages = useCallback((unreadMessages: number) => {
+    setState((current) => (current.status === 'signedIn' ? { ...current, unreadMessages } : current));
+  }, []);
+
+  const value = useMemo(
+    () => ({ state, signIn, signOut, updateUser, setUnreadMessages }),
+    [state, signIn, signOut, updateUser, setUnreadMessages],
+  );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
